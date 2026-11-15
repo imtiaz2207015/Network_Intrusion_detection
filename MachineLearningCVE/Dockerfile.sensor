@@ -6,11 +6,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpcap0.8 \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir scapy numpy scikit-learn joblib
+RUN pip install --no-cache-dir scapy numpy scikit-learn==1.9.1 joblib
 
 # Copy ML sensor agent, Suricata eve.json forwarder, and trained ML model files
 COPY live_feature_extractor.py suricata_forwarder.py ./
-COPY selected_features_model.pkl multiclass_model.pkl random_forest_model.pkl isolation_forest_model.pkl ./
+COPY selected_features_model.pkl ./
 
 ENV PYTHONUNBUFFERED=1
 ENV ALERT_QUEUE_FILE=/data/alert_queue.jsonl
