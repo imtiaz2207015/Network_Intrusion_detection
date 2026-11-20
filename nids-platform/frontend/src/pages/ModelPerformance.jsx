@@ -84,6 +84,11 @@ export default function ModelPerformance() {
     <div style={{ display: 'grid', gap: 16 }}>
       <div>
         <h2>Model Performance</h2>
+        <p style={{ color: 'var(--muted)', fontSize: 13, margin: '6px 0 0', lineHeight: 1.6 }}>
+          Note: The benchmark figures below come from an earlier full-dataset 80/20 evaluation.
+          The deployed live-sensor model (23 features) was retrained on a 25% stratified sample
+          (141,394 test rows, accuracy 99.68%, ATTACK precision 0.98, recall ~1.00 (rounded), 30 missed, 424 false alarms).
+        </p>
       </div>
 
       <div className="card">
