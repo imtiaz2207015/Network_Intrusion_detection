@@ -26,3 +26,29 @@ Trained `.pkl` files are gitignored and **not stored in Git**. To rebuild `Machi
 > **Memory note:** Full-dataset training was killed by out-of-memory (OOM) on a 5.1 GB RAM laptop, so `train_lowmem.py` uses a **25% stratified training sample** (`706,969` train rows, `141,394` test rows, `60` trees, `max_depth=20`, `min_samples_leaf=3`, `n_jobs=2`, `scikit-learn 1.9.1`).
 > - Held-out CICIDS2017 test results: accuracy `~99.68%`, ATTACK precision `0.98`, recall `~1.00 (rounded; 30 attacks missed)`, `424` false alarms.
 
+## Running the Platform Server
+1. Create `nids-platform/.env` (gitignored; never commit real keys or passwords). Variable names in `docker-compose.yml`:
+   - Required: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `JWT_SECRET` (generate with `python -c "import secrets; print(secrets.token_hex(32))"`), `SENSOR_KEY`
+   - Optional / feature-specific: `GOOGLE_CLIENT_ID`, `SMTP_USER`, `SMTP_APP_PASSWORD`, `FRONTEND_URL`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `LEGACY_OWNER_EMAIL`, `MODEL_PATH`, `SENSOR_TZ`
+2. Start the server inside `nids-platform/`:
+   ```bash
+   cd nids-platform
+   docker compose up -d
+   ```
+   *(Use `docker compose up -d --build` after code changes. Do **not** run `docker compose down -v` if you want to keep database data.)*
+3. Open `http://localhost:8088` in your browser.
+
+## Running the Live Sensor
+The sensor runs via `nids-platform/docker-compose.sensor.yml` (`network_mode: host`, capabilities `NET_RAW` and `NET_ADMIN`) or in `~/nids-venv`.
+
+Provide these environment variables (use placeholders, never commit real keys):
+- `SERVER_URL=http://<SERVER_HOST>:8088`
+- `SENSOR_KEY=<YOUR_SENSOR_KEY>`
+- `SNIFF_IFACE=<YOUR_INTERFACE>` (for example `wlo1` on a Wi-Fi laptop; check with `ip link`)
+- Optional: `TRUSTED_IPS`, `ML_MIN_CONF` (default `0.80`), `HEARTBEAT_INTERVAL` (default `30`)
+
+Start the sensor container from `nids-platform/`:
+```bash
+docker compose -f docker-compose.sensor.yml --env-file <path-to-sensor-env> up -d
+```
+
