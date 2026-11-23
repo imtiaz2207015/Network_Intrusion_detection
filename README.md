@@ -52,3 +52,19 @@ Start the sensor container from `nids-platform/`:
 docker compose -f docker-compose.sensor.yml --env-file <path-to-sensor-env> up -d
 ```
 
+## Suricata Configuration Note
+- Suricata (`8.0.3`, `69,637` rules) runs on the host and writes JSON logs to `/var/log/suricata/eve.json`, mounted read-only into the sensor container.
+- **Interface match required:** In `/etc/suricata/suricata.yaml`, set the capture interface to match your machine's active interface (e.g., `wlo1` instead of the default `eth0`).
+- Observed limitation: in local hotspot testing, Suricata ran without errors but produced no new `fast.log` alerts for `nmap -sT` TCP connect scans.
+
+## Raspberry Pi Notes (Unverified on Hardware)
+- **Unverified on hardware:** No Raspberry Pi was available during evaluation, so `MachineLearningCVE/pi_enforcer.py` (`iptables`, `DRY_RUN=1` default) was verified only with mocked unit tests, not on real `iptables` or Pi hardware.
+- `MachineLearningCVE/suricata_forwarder.py` is designed to forward `/var/log/suricata/eve.json` events to `/api/ingest/alerts` using `SENSOR_KEY` (unverified on Pi hardware).
+
+## Verification Summary
+- **Sensor unit tests:** `cd MachineLearningCVE && pytest tests -q` → `17 passed, 0 failed` (`5.22 s`, `scapy 2.8.0` in `~/nids-venv`).
+- **Live hotspot test:** Detected real `PortScan` alerts (`[ATTACK - PortScan]`) from a phone running Termux `nmap 7.99` (`nmap -sT`, no root) on a personal hotspot.
+
+## Ethics & Authorized Use
+SentinelIQ is strictly a **defensive** monitoring and academic project. Only capture traffic and run detection tests on networks and devices you own or have explicit authorization to test (such as an isolated personal hotspot). Never run scans or flood tests against external or campus networks.
+
