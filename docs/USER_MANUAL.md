@@ -47,3 +47,40 @@ After signing in, SentinelIQ opens the **Overview** dashboard:
 
 ---
 
+## 3. Alerts & Alert Details (`/alerts`)
+
+The **Intrusion Alerts** page lists detections in real time (polling according to your refresh speed in Settings):
+- **Header:** Shows total matching alerts and a **Blocked IPs (N)** button.
+- **Filters:**
+  - Search box (by IP, port, or threat).
+  - Dropdowns: **Attack type** (`PortScan`, `BruteForce`, `DoS`, `Web Attack`, `Malware`, `UDP Flood`, `ICMP Flood`), **Source** (`Suricata` or `ML/Rules`), and **Status** (`New`, `Investigating`, `Resolved`), plus a **Reset** button when filters are active.
+  - Severity filter pills: **All**, **Critical**, **High**, **Medium** with counts for the current page.
+- **Grouping & Pagination:** Repeated alerts with the same signature/type, source IP, and destination IP within 10 minutes are grouped (`×N` badge). Results paginate at **20 alerts per page** (**Previous** / **Next**).
+
+### Alert Details Modal
+Clicking any alert row or **Details** opens the **Alert Details** dialog containing:
+- **Confidence & Risk Verdict:** *How sure we are* (rule/Suricata confirmation or ML confidence %), *How risky it is*, and a *Recommended* action.
+- **Summary & Details Grid:** Plain-English summary, **Detection source** (`Suricata` or `ML/Rules`), **Time**, **Protocol**, **Source IP** (with active-block chip if blocked), and **Destination IP:port**.
+- **Signature:** Raw signature/SID with a **Copy** button.
+- **Related Detections & ML Model Info:** Lists grouped/merged detections if present, and for ML alerts displays `Live Binary RF (23 features)` and top features.
+- **What to do & Actions:** Step-by-step mitigation list plus:
+  - **Block this IP** (enabled in **Manual** protection mode; disabled in **Auto** mode or shown as **Already blocked**).
+  - **Mark investigated** (hidden for `viewer` role).
+  - **Explain with AI** (opens `/assistant?alert=<id>`).
+  - **Copy details** (copies a plain-text summary to clipboard).
+
+`TODO: screenshot — Alerts table and Alert Details modal`
+
+---
+
+## 4. Blocked IPs (`/blocked`)
+
+Manages firewall block records:
+- **Active blocks:** Lists currently blocked IPs with **Reason** (linked to `Alert #<id>`), **Blocked by** actor and timestamp, **Time Left** live countdown (or a pending badge if queued while the sensor is offline), and an **Unblock** button.
+- **History:** Shows past blocks with **All**, **Expired**, and **Unblocked** filter chips and **Show more** pagination (10 rows at a time).
+
+> *Note: On this laptop evaluation, no Raspberry Pi was connected, so host `iptables` enforcement (`pi_enforcer.py`) has not been verified on hardware.*
+
+`TODO: screenshot — Blocked IPs page`
+
+---
