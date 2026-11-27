@@ -84,3 +84,42 @@ Manages firewall block records:
 `TODO: screenshot — Blocked IPs page`
 
 ---
+
+## 5. Analytics (`/analytics`)
+
+The **Security Analytics** page visualizes alert trends over a selectable window (**Last hour / 1h**, **6h**, **24h**, **7d**, **30d**):
+- **Download PDF Report:** Generates and downloads a PDF summary for the selected time range.
+- **KPI Cards:** **Total Alerts**, **Attack Signatures**, **Unique Sources**, and **Unique Targets**.
+- **Alerts over time:** Area/line chart per minute/hour/day with **Peak** and **Avg** badges and hover tooltips.
+- **Severity breakdown:** Donut chart and percentage bars by severity level.
+- **Ranked Lists:** **Attack signatures**, **Top attacker IPs**, and **Targeted ports** (annotated with common service names such as FTP, SSH, HTTP, HTTPS, MySQL, RDP, PostgreSQL).
+
+`TODO: screenshot — Security Analytics page`
+
+---
+
+## 6. AI Incident Assistant (`/assistant`)
+
+Provides per-alert plain-English incident triage:
+- **Search & Filter:** Search alerts by IP, port, or threat name, and filter by severity (**All**, **Critical**, **High**, **Medium**).
+- **Daily Grouping:** Alerts are grouped by day (**Today**, **Yesterday**, or date) in collapsible sections.
+- **Explanation Modal:** Clicking an alert or **Explain** shows **What happened**, **How serious**, and **What to do**.
+  - When configured (*requires configuration* of `ANTHROPIC_API_KEY`), displays **Explained by Claude AI** with an **↻ Ask Claude again** button.
+  - Otherwise (or if the API is unavailable), falls back to the **Built-in Security Playbook**.
+
+`TODO: screenshot — AI Incident Assistant modal`
+
+---
+
+## 7. AI Chat (`/chat`)
+
+A general-purpose defensive security Q&A advisor:
+- Displays starter questions (e.g., *How do I spot a brute-force attack?*, *What is a SYN flood?*, *How do I secure SSH?*, *What does PortScan mean?*) when the chat is empty.
+- Supports up to **500 characters** per message, markdown-formatted responses, **Copy response**, **Regenerate response**, and **New conversation** (`+` button, which clears chat history).
+- **Daily Quota:** Enforces a **20-message/day** quota (shown as `used/20` in the composer bar; input disables when the daily limit is reached).
+- **Scope Limitation:** AI Chat is a general security advisor and **does not receive your live alert data** from the database (use **AI Incident Assistant** on `/assistant` to inspect specific alerts).
+- **API Requirement:** Generating replies *requires configuration* of the chat LLM backend (`GROQ_API_KEY` / AI settings in `nids-platform/.env`).
+
+`TODO: screenshot — AI Chat page`
+
+---
