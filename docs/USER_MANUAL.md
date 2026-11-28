@@ -123,3 +123,47 @@ A general-purpose defensive security Q&A advisor:
 `TODO: screenshot — AI Chat page`
 
 ---
+
+## 8. Settings (`/settings`)
+
+Settings are organized into five tabs:
+
+1. **Notifications:**
+   - **Email alerts:** `Critical only`, `Critical and High`, or `Off` (*requires configuration* of `SMTP_USER` / `SMTP_APP_PASSWORD`).
+   - **Pop-up alerts:** `Critical only`, `Critical and High`, or `Off`.
+   - **Alert sound chime:** `On` or `Off`.
+   - **Pop-up preview:** **Send test pop-up** button to preview toast appearance and chime.
+2. **Protection:**
+   - Toggle between **Auto** (recommended: 1st offense 1 hour, 2nd offense 24 hours, repeat offender 7 days; per the implementation, protects your own device, router/gateway, and local loopback) and **Manual** (review alerts and click **Block this IP** manually).
+3. **Sensor (`#my-sensor`):**
+   - Shows sensor **Status** (`Online` / `Offline`), **Last seen**, and **Sensor key** prefix with a **Regenerate** button (confirmation modal; newly generated keys appear once to copy).
+   - Displays **Quick connect** environment variable examples (`NIDS_SERVER_URL`, `SENSOR_KEY`) for Linux / Raspberry Pi and Windows PowerShell, plus a **Detection engine** summary (`23 live flow features · 99.68% test accuracy, 25% training sample`) and a **View ML benchmark →** link to `/models`.
+   - *(Security reminder: do not share screenshots of this tab while a full sensor key is visible.)*
+4. **Preferences:**
+   - **Theme:** `Dark`, `Light`, or `System`.
+   - **Time format:** `12-hour` or `24-hour`.
+   - **Live refresh speed:** `5s (Live)`, `15s`, `30s`, or `Paused`.
+5. **Account:**
+   - Upload, change, or remove profile photo (JPG, PNG, WebP, or GIF; max **2 MB**).
+   - Change password (requires current password; new password minimum **8 characters**).
+
+`TODO: screenshot — Settings tabs (do not capture any visible Sensor Key)`
+
+---
+
+## 9. Help (`/help`)
+
+- **Frequently Asked Questions:** Expandable accordion covering *Sensor shows Offline*, *No alerts are showing*, *AI explanation does not load*, *I forgot my password*, and *What do alert colors mean?*.
+- **Report a problem:** Collapsible support form with **Subject** (3–100 chars), **Message** (10–1000 chars), and optional **Related alert or IP** (max 200 chars). Submitting reports *requires configuration* of SMTP email on the backend.
+
+`TODO: screenshot — Help & Support page`
+
+---
+
+## 10. Model Performance (`/models`)
+
+Accessible from **Settings → Sensor → View ML benchmark →**:
+- Shows an informational note explaining that the comparison table (`Binary Random Forest (78 features)`, `Live Binary Model (23 features)`, and `Attack-Type Classifier (11 classes)`) comes from an earlier full-dataset 80/20 evaluation (`modelMetrics.json`), whereas the deployed 23-feature live-sensor model was retrained on a **25% stratified sample** (`141,394` test rows, `99.68%` accuracy, ATTACK precision `0.98`, recall `~1.00 (rounded)`, `30` missed, `424` false alarms).
+- Clicking any model row updates the **Accuracy / Precision / Recall / F1** cards, **Confusion matrix**, **Per-class results** bars, and model **Notes**.
+
+`TODO: screenshot — Model Performance page`
