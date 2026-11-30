@@ -17,3 +17,5 @@ pg_data/
 .pytest_cache/
 *.sql
 auth.css.bak
+
+nids-platform/alert_queue.jsonl

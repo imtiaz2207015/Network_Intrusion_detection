@@ -13,7 +13,7 @@ import threading
 import socket
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 
 # ---------------- Alert output ----------------
 ALERT_FILE = "alerts.csv"
@@ -28,10 +28,47 @@ HEARTBEAT_INTERVAL = max(5, int(os.environ.get("HEARTBEAT_INTERVAL", "30") or 30
 ALERT_QUEUE_FILE = os.environ.get("ALERT_QUEUE_FILE", "alert_queue.jsonl")
 QUEUE_BATCH_SIZE = 50
 QUEUE_MAX_ITEMS = 10000
+SENSOR_VERBOSE = os.environ.get("SENSOR_VERBOSE", "").strip().lower() in ("1", "true", "yes")
+SUMMARY_INTERVAL = 60
+MAX_FLOWS = 10_000
+MAX_PACKETS_PER_FLOW = 1_000
+MAX_LAST_ALERT = 5_000
+MAX_OUTBOUND_UDP = 10_000
+MAX_TRACKER_KEYS = 5_000
+MAX_TRACKER_EVENTS = 2_000
 _queue_lock = threading.Lock()
 _queue_wakeup = threading.Event()
 last_alert = {}
 seen_flows = set()
+last_summary = time.time()
+summary_benign = 0
+summary_attack = 0
+
+
+def _evict_oldest_if_full(mapping, max_size, new_key):
+    """Evicts oldest-inserted keys until mapping has room for new_key."""
+    if new_key in mapping:
+        return []
+    evicted = []
+    while len(mapping) >= max_size:
+        oldest = next(iter(mapping))
+        del mapping[oldest]
+        evicted.append(oldest)
+    return evicted
+
+
+def _maybe_log_summary(now):
+    global last_summary, summary_benign, summary_attack
+    if now - last_summary < SUMMARY_INTERVAL:
+        return
+    last_summary = now
+    print(
+        f"[SUMMARY] last {SUMMARY_INTERVAL}s: "
+        f"benign_flows={summary_benign}, attacks={summary_attack}, "
+        f"active_flows={len(flows)}, packets={packet_count}"
+    )
+    summary_benign = 0
+    summary_attack = 0
 
 # ---------------- Trusted / noise filtering ----------------
 def local_ips():
@@ -241,12 +278,15 @@ def post_alert(payload):
 
 
 def log_alert(attack_type, src, dst, dport, detail="", *, source=None, features=None, predicted_class=None, rule=None):
+    global summary_attack
     key = (attack_type, src, dport)
     now = time.time()
     if now - last_alert.get(key, 0) < 10:   # same alert at most once per 10s
         return
+    _evict_oldest_if_full(last_alert, MAX_LAST_ALERT, key)
     last_alert[key] = now
-    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    summary_attack += 1
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # 1) local CSV (old dashboard + backup)
     new_file = not os.path.exists(ALERT_FILE)
@@ -309,10 +349,12 @@ already_flagged = set()
 
 def check_port_scan(src_ip, dst_port):
     now = time.time()
+    for evicted in _evict_oldest_if_full(port_scan_tracker, MAX_TRACKER_KEYS, src_ip):
+        already_flagged.discard(evicted)
     port_scan_tracker[src_ip].append((dst_port, now))
     port_scan_tracker[src_ip] = [
         (p, t) for (p, t) in port_scan_tracker[src_ip] if now - t <= SCAN_WINDOW
-    ]
+    ][-MAX_TRACKER_EVENTS:]
     distinct_ports = set(p for p, t in port_scan_tracker[src_ip])
     if len(distinct_ports) >= SCAN_PORT_THRESHOLD:
         if src_ip not in already_flagged:
@@ -367,8 +409,10 @@ def check_dos_syn_flood(src_ip, dst_ip):
     if _is_port_scan_flagged(src_ip, now):
         dos_already_flagged.discard(src_ip)
         return False
+    for evicted in _evict_oldest_if_full(dos_syn_tracker, MAX_TRACKER_KEYS, src_ip):
+        dos_already_flagged.discard(evicted)
     dos_syn_tracker[src_ip].append(now)
-    dos_syn_tracker[src_ip] = [t for t in dos_syn_tracker[src_ip] if now - t <= DOS_WINDOW]
+    dos_syn_tracker[src_ip] = [t for t in dos_syn_tracker[src_ip] if now - t <= DOS_WINDOW][-MAX_TRACKER_EVENTS:]
     count = len(dos_syn_tracker[src_ip])
     if count >= DOS_SYN_THRESHOLD:
         if src_ip not in dos_already_flagged:
@@ -395,8 +439,10 @@ def check_brute_force(src_ip, dst_ip, dst_port):
         return False
     now = time.time()
     key = (src_ip, dst_ip, dst_port)
+    for evicted in _evict_oldest_if_full(brute_force_tracker, MAX_TRACKER_KEYS, key):
+        brute_already_flagged.discard(evicted)
     brute_force_tracker[key].append(now)
-    brute_force_tracker[key] = [t for t in brute_force_tracker[key] if now - t <= BRUTE_WINDOW]
+    brute_force_tracker[key] = [t for t in brute_force_tracker[key] if now - t <= BRUTE_WINDOW][-MAX_TRACKER_EVENTS:]
     attempts = len(brute_force_tracker[key])
     if attempts >= BRUTE_SYN_THRESHOLD:
         if key not in brute_already_flagged:
@@ -433,8 +479,10 @@ udp_already_flagged = set()
 def check_icmp_flood(src_ip, dst_ip):
     """>=100 ICMP packets from one source in 5s."""
     now = time.time()
+    for evicted in _evict_oldest_if_full(icmp_tracker, MAX_TRACKER_KEYS, src_ip):
+        icmp_already_flagged.discard(evicted)
     icmp_tracker[src_ip].append(now)
-    icmp_tracker[src_ip] = [t for t in icmp_tracker[src_ip] if now - t <= ICMP_WINDOW]
+    icmp_tracker[src_ip] = [t for t in icmp_tracker[src_ip] if now - t <= ICMP_WINDOW][-MAX_TRACKER_EVENTS:]
     count = len(icmp_tracker[src_ip])
     if count >= ICMP_THRESHOLD:
         if src_ip not in icmp_already_flagged:
@@ -458,8 +506,10 @@ def check_icmp_flood(src_ip, dst_ip):
 def check_udp_flood(src_ip, dst_ip, dst_port):
     """>=100 UDP packets from one source in 5s."""
     now = time.time()
+    for evicted in _evict_oldest_if_full(udp_tracker, MAX_TRACKER_KEYS, src_ip):
+        udp_already_flagged.discard(evicted)
     udp_tracker[src_ip].append(now)
-    udp_tracker[src_ip] = [t for t in udp_tracker[src_ip] if now - t <= UDP_WINDOW]
+    udp_tracker[src_ip] = [t for t in udp_tracker[src_ip] if now - t <= UDP_WINDOW][-MAX_TRACKER_EVENTS:]
     count = len(udp_tracker[src_ip])
     if count >= UDP_THRESHOLD:
         if src_ip not in udp_already_flagged:
@@ -500,12 +550,20 @@ def cleanup(now):
         del flows[k]
     seen_flows.intersection_update(flows.keys())
 
-    for tracker, window in ((dos_syn_tracker, DOS_WINDOW), (brute_force_tracker, BRUTE_WINDOW),
-                            (icmp_tracker, ICMP_WINDOW), (udp_tracker, UDP_WINDOW)):
+    for k in [k for k, t in last_alert.items() if now - t > 60]:
+        del last_alert[k]
+
+    for tracker, flagged, window in (
+        (dos_syn_tracker, dos_already_flagged, DOS_WINDOW),
+        (brute_force_tracker, brute_already_flagged, BRUTE_WINDOW),
+        (icmp_tracker, icmp_already_flagged, ICMP_WINDOW),
+        (udp_tracker, udp_already_flagged, UDP_WINDOW),
+    ):
         for k in list(tracker):
             tracker[k] = [t for t in tracker[k] if now - t <= window]
             if not tracker[k]:
                 del tracker[k]
+                flagged.discard(k)
     for k in list(port_scan_tracker):
         port_scan_tracker[k] = [(p, t) for (p, t) in port_scan_tracker[k] if now - t <= SCAN_WINDOW]
         if not port_scan_tracker[k]:
@@ -582,9 +640,11 @@ def extract_features(flow):
 
 # ---------------- Packet handler ----------------
 def process_packet(pkt):
-    global packet_count
+    global packet_count, summary_benign
     packet_count += 1
-    cleanup(time.time())
+    now_pkt = time.time()
+    cleanup(now_pkt)
+    _maybe_log_summary(now_pkt)
 
     # ICMP has no TCP/UDP flow key, so check it BEFORE the flow-key early return
     if IP in pkt and ICMP in pkt and pkt[IP].src not in IGNORE_SRC:
@@ -594,6 +654,8 @@ def process_packet(pkt):
     if result is None:
         return
     key, direction = result
+    for evicted in _evict_oldest_if_full(flows, MAX_FLOWS, key):
+        seen_flows.discard(evicted)
     flow = flows[key]
 
     now = time.time()
@@ -604,8 +666,12 @@ def process_packet(pkt):
     pkt_len = len(pkt)
     if direction == 'fwd':
         flow['fwd_packets'].append(pkt_len)
+        if len(flow['fwd_packets']) > MAX_PACKETS_PER_FLOW:
+            flow['fwd_packets'] = flow['fwd_packets'][-MAX_PACKETS_PER_FLOW:]
     else:
         flow['bwd_packets'].append(pkt_len)
+        if len(flow['bwd_packets']) > MAX_PACKETS_PER_FLOW:
+            flow['bwd_packets'] = flow['bwd_packets'][-MAX_PACKETS_PER_FLOW:]
 
     flow['dport'] = key[3]
 
@@ -626,7 +692,9 @@ def process_packet(pkt):
     if UDP in pkt:
         sport = pkt[UDP].sport
         if trusted:
-            outbound_udp[(dst_ip, dport, sport)] = now      # remember what we sent
+            udp_key = (dst_ip, dport, sport)
+            _evict_oldest_if_full(outbound_udp, MAX_OUTBOUND_UDP, udp_key)
+            outbound_udp[udp_key] = now      # remember what we sent
         else:
             response = (src_ip, sport, dport) in outbound_udp   # reply to something we sent
 
@@ -673,7 +741,9 @@ def process_packet(pkt):
                 )
         elif key not in seen_flows:
             seen_flows.add(key)
-            print(f"[BENIGN] {src} <-> {dst}:{key[3]} ({key[4]})")
+            summary_benign += 1
+            if SENSOR_VERBOSE:
+                print(f"[BENIGN] {src} <-> {dst}:{key[3]} ({key[4]})")
 
 
 if __name__ == "__main__":

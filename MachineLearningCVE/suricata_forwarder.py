@@ -137,9 +137,9 @@ def map_severity(suricata_severity, category):
 
 
 def normalize_timestamp(ts_raw):
-    """Converts Suricata ISO-8601 timestamp to 'YYYY-MM-DD HH:MM:SS'."""
+    """Converts Suricata ISO-8601 timestamp to explicit UTC ISO-8601 ('YYYY-MM-DDTHH:MM:SSZ')."""
     if not ts_raw:
-        return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     s = str(ts_raw).strip()
     try:
         # Handle +0000 / -0500 without colon in Python 3.9+ / 3.11+
@@ -148,9 +148,13 @@ def normalize_timestamp(ts_raw):
         if s.endswith("Z"):
             s = s[:-1] + "+00:00"
         dt = datetime.fromisoformat(s)
-        return dt.strftime("%Y-%m-%d %H:%M:%S")
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
+        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     except ValueError:
-        return s.replace("T", " ")[:19]
+        return s.replace(" ", "T")[:19] + "Z"
 
 
 def parse_eve_line(
