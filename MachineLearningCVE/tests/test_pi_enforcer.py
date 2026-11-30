@@ -276,3 +276,42 @@ def test_cleanup_removes_jump_flushes_and_deletes_chain():
     assert runner.input_jump is False
     assert runner.chain_created is False
     assert runner.rules == []
+
+
+def test_pending_commands_applied_in_creation_order_and_acked():
+    runner = FakeIptablesRunner()
+    backend = pe.IptablesBackend(dry_run=False, runner=runner)
+    acked_batches = []
+
+    # Simulate an IP that was blocked (cmd #10) and then unblocked (cmd #11) while the Pi was offline,
+    # plus a second IP that was blocked (cmd #12) and remains active.
+    enforcer = pe.PiEnforcer(
+        platform_url="http://127.0.0.1:8088",
+        sensor_key="test-key",
+        dry_run=False,
+        local_ips={"192.168.1.50"},
+        backend=backend,
+        fetcher=lambda: {
+            "ips": ["203.0.113.88"],
+            "allowlist": [],
+            "pending_commands": [
+                {"id": 11, "ip": "203.0.113.77", "action": "unblock", "target_status": "unblocked"},
+                {"id": 10, "ip": "203.0.113.77", "action": "block", "target_status": "active"},
+                {"id": 12, "ip": "203.0.113.88", "action": "block", "target_status": "active"},
+            ],
+        },
+        acker=lambda ids: acked_batches.append(list(ids)),
+    )
+
+    res = enforcer.sync_once()
+    assert res["ok"] is True
+    # Commands must be sorted and applied in creation order: 10 (add .77), 11 (remove .77), 12 (add .88)
+    assert res["acked"] == [10, 11, 12]
+    assert acked_batches == [[10, 11, 12]]
+    assert runner.rules == ["203.0.113.88"]
+    mutating_calls = [c for c in runner.calls if c[1] in ("-A", "-D")]
+    assert mutating_calls == [
+        ["iptables", "-A", "NIDS_BLOCK", "-s", "203.0.113.77", "-j", "DROP"],
+        ["iptables", "-D", "NIDS_BLOCK", "-s", "203.0.113.77", "-j", "DROP"],
+        ["iptables", "-A", "NIDS_BLOCK", "-s", "203.0.113.88", "-j", "DROP"],
+    ]

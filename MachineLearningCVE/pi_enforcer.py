@@ -164,6 +164,39 @@ def parse_blocks_response(data, now_ts=None):
     return raw_ips, allowlist
 
 
+def parse_pending_commands(data):
+    """Extract ordered pending_apply commands from GET /api/alerts/sensor/blocked-ips response."""
+    if not isinstance(data, dict):
+        return []
+    raw_cmds = data.get("pending_commands")
+    if not isinstance(raw_cmds, list):
+        return []
+    cmds = []
+    for item in raw_cmds:
+        if not isinstance(item, dict):
+            continue
+        cid = item.get("id")
+        ip_val = item.get("ip")
+        action = str(item.get("action") or "").strip().lower()
+        if cid is None or not ip_val or action not in ("block", "unblock"):
+            continue
+        try:
+            cid_int = int(cid)
+        except (TypeError, ValueError):
+            continue
+        cmds.append({
+            "id": cid_int,
+            "blocked_ip_id": item.get("blocked_ip_id"),
+            "ip": str(ip_val),
+            "action": action,
+            "target_status": str(item.get("target_status") or ""),
+            "created_at": str(item.get("created_at") or ""),
+        })
+    # Ensure strict creation order (by id ascending)
+    cmds.sort(key=lambda c: c["id"])
+    return cmds
+
+
 class IptablesBackend:
     """Thin, safe wrapper around iptables using subprocess.run with argument lists only."""
 
@@ -292,7 +325,7 @@ class IptablesBackend:
 
 
 class PiEnforcer:
-    """Polls SentinelIQ for active blocks and reconciles NIDS_BLOCK iptables rules."""
+    """Polls SentinelIQ for active blocks and pending_apply commands, applies them in order, and reconciles NIDS_BLOCK."""
 
     def __init__(
         self,
@@ -305,6 +338,7 @@ class PiEnforcer:
         local_ips=None,
         backend=None,
         fetcher=None,
+        acker=None,
     ):
         base = (
             platform_url
@@ -313,6 +347,7 @@ class PiEnforcer:
             or DEFAULT_PLATFORM_URL
         ).strip().rstrip("/")
         self.blocks_url = os.environ.get("BLOCKS_URL", "").strip() or f"{base}/api/alerts/sensor/blocked-ips"
+        self.ack_url = os.environ.get("BLOCKS_ACK_URL", "").strip() or f"{self.blocks_url}/ack"
         self.sensor_key = (
             sensor_key if sensor_key is not None else os.environ.get("SENSOR_KEY", "")
         ).strip()
@@ -321,7 +356,11 @@ class PiEnforcer:
         self.protected_ips = build_protected_ips(extra_protected=protected_ips, local_ips=local_ips)
         self.backend = backend or IptablesBackend(chain=CHAIN_NAME, dry_run=self.dry_run)
         self._fetcher = fetcher or self._http_fetch
+        self._acker = acker or (self._http_ack if fetcher is None else self._noop_ack)
         self._backoff_sec = self.poll_interval
+
+    def _noop_ack(self, command_ids):
+        return {"ok": True, "applied": list(command_ids)}
 
     def _http_fetch(self):
         if not self.sensor_key:
@@ -338,13 +377,37 @@ class PiEnforcer:
             raw = resp.read().decode("utf-8")
             return json.loads(raw)
 
-    def filter_desired_ips(self, raw_ips, api_allowlist=None):
+    def _http_ack(self, command_ids):
+        if not command_ids:
+            return {"ok": True, "applied": []}
+        if not self.sensor_key:
+            raise RuntimeError("SENSOR_KEY is not set")
+        payload = json.dumps({"command_ids": list(command_ids)}).encode("utf-8")
+        req = urllib.request.Request(
+            self.ack_url,
+            data=payload,
+            headers={
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "X-Sensor-Key": self.sensor_key,
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw else {"ok": True, "applied": list(command_ids)}
+
+    def _effective_protected_ips(self, api_allowlist=None):
         effective_protected = set(self.protected_ips)
         if api_allowlist:
             for item in api_allowlist:
                 valid = validate_ipv4(str(item))
                 if valid:
                     effective_protected.add(valid)
+        return effective_protected
+
+    def filter_desired_ips(self, raw_ips, api_allowlist=None):
+        effective_protected = self._effective_protected_ips(api_allowlist)
 
         desired = set()
         for raw in raw_ips:
@@ -358,26 +421,74 @@ class PiEnforcer:
             desired.add(ip)
         return desired
 
-    def sync_once(self, now_ts=None):
-        """Perform one poll and reconcile NIDS_BLOCK.
+    def apply_pending_commands(self, pending_cmds, current_ips, api_allowlist=None):
+        """Apply queued pending_apply commands in strict creation order.
+        Returns (applied_command_ids, added_ips, removed_ips, updated_current_ips)."""
+        if not pending_cmds:
+            return [], [], [], set(current_ips)
 
-        Returns dict {"ok": bool, "added": [...], "removed": [...], "active": [...]}.
+        effective_protected = self._effective_protected_ips(api_allowlist)
+        current = set(current_ips)
+        applied_ids = []
+        added = []
+        removed = []
+
+        for cmd in pending_cmds:
+            cid = cmd["id"]
+            raw_ip = cmd["ip"]
+            action = cmd["action"]
+            ip = validate_ipv4(raw_ip)
+            if not ip:
+                log.warning("Rejected invalid IP in pending command #%s: %r", cid, raw_ip)
+                applied_ids.append(cid)
+                continue
+
+            if action == "block":
+                if is_protected_ip(ip, effective_protected):
+                    log.warning("Skipping protected IP %s in pending block command #%s", ip, cid)
+                    applied_ids.append(cid)
+                    continue
+                if ip not in current:
+                    self.backend.add_ip(ip)
+                    current.add(ip)
+                    added.append(ip)
+                applied_ids.append(cid)
+            elif action == "unblock":
+                if ip in current:
+                    self.backend.remove_ip(ip)
+                    current.discard(ip)
+                    removed.append(ip)
+                applied_ids.append(cid)
+
+        if applied_ids:
+            try:
+                self._acker(applied_ids)
+            except Exception as e:
+                log.warning("Failed to ACK %d applied commands (%s: %s); will retry ACK on next poll.", len(applied_ids), type(e).__name__, e)
+
+        return applied_ids, added, removed, current
+
+    def sync_once(self, now_ts=None):
+        """Perform one poll, apply ordered pending_apply commands, and reconcile NIDS_BLOCK.
+
+        Returns dict {"ok": bool, "added": [...], "removed": [...], "active": [...], "acked": [...]}.
         On API failure, leaves existing rules untouched.
         """
         try:
             data = self._fetcher()
             raw_ips, api_allowlist = parse_blocks_response(data, now_ts=now_ts)
+            pending_cmds = parse_pending_commands(data)
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
                 log.error("Sensor key rejected (HTTP %d); check SENSOR_KEY. Keeping existing rules.", e.code)
             else:
                 log.warning("Platform returned HTTP %d; keeping existing rules unchanged.", e.code)
             self._backoff_sec = min(MAX_BACKOFF_SEC, max(self.poll_interval, self._backoff_sec * 2.0))
-            return {"ok": False, "added": [], "removed": [], "active": []}
+            return {"ok": False, "added": [], "removed": [], "active": [], "acked": []}
         except Exception as e:
             log.warning("Platform unreachable (%s: %s); keeping existing rules unchanged.", type(e).__name__, e)
             self._backoff_sec = min(MAX_BACKOFF_SEC, max(self.poll_interval, self._backoff_sec * 2.0))
-            return {"ok": False, "added": [], "removed": [], "active": []}
+            return {"ok": False, "added": [], "removed": [], "active": [], "acked": []}
 
         self._backoff_sec = self.poll_interval
         desired = self.filter_desired_ips(raw_ips, api_allowlist=api_allowlist)
@@ -385,6 +496,12 @@ class PiEnforcer:
         self.backend.ensure_chain_and_jump()
         current = self.backend.current_blocked_ips()
 
+        # 1. Apply any pending_apply commands in strict creation order first, then report ACK to alert-service
+        acked_ids, cmd_added, cmd_removed, current = self.apply_pending_commands(
+            pending_cmds, current, api_allowlist=api_allowlist
+        )
+
+        # 2. Reconcile any remaining difference against desired active set
         to_add = sorted(desired - current)
         to_remove = sorted(current - desired)
 
@@ -393,16 +510,26 @@ class PiEnforcer:
         for ip in to_remove:
             self.backend.remove_ip(ip)
 
-        if to_add or to_remove:
+        all_added = cmd_added + [ip for ip in to_add if ip not in cmd_added]
+        all_removed = cmd_removed + [ip for ip in to_remove if ip not in cmd_removed]
+
+        if all_added or all_removed or acked_ids:
             log.info(
-                "Reconciled %s: +%d added, -%d removed, %d active%s",
+                "Reconciled %s: +%d added, -%d removed, %d acked, %d active%s",
                 CHAIN_NAME,
-                len(to_add),
-                len(to_remove),
+                len(all_added),
+                len(all_removed),
+                len(acked_ids),
                 len(desired),
                 " [DRY_RUN]" if self.dry_run else "",
             )
-        return {"ok": True, "added": to_add, "removed": to_remove, "active": sorted(desired)}
+        return {
+            "ok": True,
+            "added": all_added,
+            "removed": all_removed,
+            "active": sorted(desired),
+            "acked": acked_ids,
+        }
 
     def run_forever(self):
         if not self.sensor_key:

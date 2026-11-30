@@ -1,7 +1,9 @@
 import sys
 from scapy.all import IP, TCP, UDP, ICMP, send
+from scapy.all import conf
+conf.iface = "WiFi"
 
-target = "10.239.10.207"
+target = "10.164.218.207"
 mode = sys.argv[1] if len(sys.argv) > 1 else "syn"
 count = 300
 
