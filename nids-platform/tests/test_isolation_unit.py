@@ -324,7 +324,7 @@ class FakeCursor:
             return
 
         # Sensor status
-        if sl.startswith("select * from sensor_status where owner_user_id=%s"):
+        if sl.startswith("select * from sensor_status where owner_user_id=%s") or sl.startswith("select last_seen from sensor_status where owner_user_id=%s"):
             uid = params[0]
             for r in STATE.sensor_status:
                 if r["owner_user_id"] == uid:
@@ -332,7 +332,18 @@ class FakeCursor:
                     return
             return
 
-        # Blocked IPs
+        # Blocked IPs & Firewall Commands
+        if "from firewall_commands" in sl or sl.startswith("insert into firewall_commands") or sl.startswith("update firewall_commands"):
+            return
+        if sl.startswith("select id, ip, owner_user_id, sensor_id, status, pending_action from blocked_ips"):
+            return
+        if sl.startswith("select id, ip, sensor_id, status, pending_action from blocked_ips"):
+            bid, uid = params
+            for b in STATE.blocked_ips:
+                if b["id"] == bid and b["owner_user_id"] == uid and b["status"] in ("active", "unblock_requested", "pending_apply"):
+                    self.results = [dict(b)]
+                    return
+            return
         if sl.startswith("update blocked_ips set status='expired'"):
             return
         if sl.startswith("select 1 from allowlist where owner_user_id=%s and ip=%s"):
@@ -341,13 +352,20 @@ class FakeCursor:
             return
         if sl.startswith("select count(*) as n from blocked_ips where owner_user_id=%s"):
             uid = params[0]
-            n = sum(1 for b in STATE.blocked_ips if b["owner_user_id"] == uid and b["status"] in ("active", "unblock_requested"))
+            n = sum(1 for b in STATE.blocked_ips if b["owner_user_id"] == uid and b["status"] in ("active", "unblock_requested", "pending_apply"))
             self.results = [{"n": n}]
             return
         if sl.startswith("insert into blocked_ips("):
-            ip, alert_id, blocked_by, blocked_at, expires_at, uid, sid = params
+            if len(params) == 10:
+                ip, alert_id, status_val, blocked_by, blocked_at, expires_at, uid, sid, raw_reason, pending_action = params
+            elif len(params) == 8:
+                ip, alert_id, blocked_by, blocked_at, expires_at, uid, sid, raw_reason = params
+                status_val, pending_action = "active", None
+            else:
+                ip, alert_id, blocked_by, blocked_at, expires_at, uid, sid = params[:7]
+                status_val, raw_reason, pending_action = "active", "Manual block", None
             for b in STATE.blocked_ips:
-                if b["owner_user_id"] == uid and b["ip"] == ip and b["status"] in ("active", "unblock_requested"):
+                if b["owner_user_id"] == uid and b["ip"] == ip and b["status"] in ("active", "unblock_requested", "pending_apply"):
                     import psycopg2
                     raise psycopg2.IntegrityError("duplicate block")
             bid = STATE.next_id["blocked_ips"]
@@ -356,12 +374,15 @@ class FakeCursor:
                 "id": bid,
                 "ip": ip,
                 "alert_id": alert_id,
-                "status": "active",
+                "status": status_val,
                 "blocked_by": blocked_by,
                 "blocked_at": blocked_at,
                 "expires_at": expires_at,
                 "owner_user_id": uid,
                 "sensor_id": sid,
+                "source": "manual",
+                "reason": raw_reason,
+                "pending_action": pending_action,
                 "resolved_by": None,
                 "resolved_at": None,
             }
@@ -375,13 +396,14 @@ class FakeCursor:
             return
         if sl.startswith("select ip from blocked_ips where owner_user_id=%s"):
             uid = params[0]
-            self.results = [{"ip": b["ip"]} for b in STATE.blocked_ips if b["owner_user_id"] == uid and b["status"] in ("active", "unblock_requested")]
+            self.results = [{"ip": b["ip"]} for b in STATE.blocked_ips if b["owner_user_id"] == uid and b["status"] in ("active", "unblock_requested", "pending_apply")]
             return
-        if sl.startswith("update blocked_ips set status='unblocked'"):
+        if sl.startswith("update blocked_ips set status='unblocked'") or sl.startswith("update blocked_ips set status='pending_apply', pending_action='unblock'"):
             resolved_by, resolved_at, bid, uid = params
             for b in STATE.blocked_ips:
-                if b["id"] == bid and b["owner_user_id"] == uid and b["status"] in ("active", "unblock_requested"):
+                if b["id"] == bid and b["owner_user_id"] == uid and b["status"] in ("active", "unblock_requested", "pending_apply"):
                     b["status"] = "unblocked"
+                    b["pending_action"] = None
                     b["resolved_by"] = resolved_by
                     b["resolved_at"] = resolved_at
                     self.rowcount = 1

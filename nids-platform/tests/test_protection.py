@@ -31,7 +31,7 @@ def sensor_key_for(alert_client, alert_mod, sub="1", username="tester"):
 def prot(alerts, monkeypatch):
     con = alerts.connect()
     con.cursor().execute(
-        "TRUNCATE alerts, blocked_ips, allowlist, user_protection_settings, auto_block_audit, email_throttle, sensor_status RESTART IDENTITY"
+        "TRUNCATE alerts, blocked_ips, firewall_commands, allowlist, user_protection_settings, auto_block_audit, email_throttle, sensor_status RESTART IDENTITY"
     )
     con.commit()
     con.close()
@@ -323,3 +323,87 @@ def test_sensor_popup_alert_level_default_and_update(prot, alert_client):
         upd = alert_client.patch("/sensors/me", json={"popup_alert_level": lv}, headers=h)
         assert upd.status_code == 200
         assert upd.get_json()["popup_alert_level"] == lv
+
+
+def test_offline_sensor_queues_pending_apply_and_acks_in_order(prot, alert_client):
+    h = hdr_for(prot, sub="1", username="alice")
+    skey = sensor_key_for(alert_client, prot, sub="1", username="alice")
+    s_hdr = {"X-Sensor-Key": skey}
+
+    # Switch to manual mode and simulate sensor having gone offline 5 minutes ago
+    assert alert_client.put("/protection", json={"mode": "manual"}, headers=h).status_code == 200
+    alert_client.post("/heartbeat", headers={"X-Service-Key": skey}, json={"host": "pi5", "packets": 10, "uptime": 10})
+    con = prot.connect()
+    con.cursor().execute("UPDATE sensor_status SET last_seen = %s WHERE owner_user_id=1", (time.time() - 600,))
+    con.commit()
+    con.close()
+
+    # 1. Block IP while sensor is offline -> status is 'pending_apply' (pending_action='block')
+    b_res = alert_client.post("/block-ip", json={"ip": "203.0.113.111", "minutes": 60}, headers=h)
+    assert b_res.status_code == 201
+    b_row = b_res.get_json()
+    assert b_row["status"] == "pending_apply"
+    assert b_row["pending_action"] == "block"
+
+    # 2. Unblock the same IP while sensor is still offline -> second command queued in order
+    u_res = alert_client.post(f"/blocked-ips/{b_row['id']}/unblock", headers=h)
+    assert u_res.status_code == 200
+    assert u_res.get_json()["status"] == "pending_apply"
+
+    # 3. Pi polls /sensor/blocked-ips -> receives both pending_commands in creation order: ['block', 'unblock']
+    poll = alert_client.get("/sensor/blocked-ips", headers=s_hdr).get_json()
+    cmds = poll["pending_commands"]
+    assert len(cmds) == 2
+    assert [c["action"] for c in cmds] == ["block", "unblock"]
+    assert cmds[0]["id"] < cmds[1]["id"]
+
+    # 4. Pi ACKs first command (block) -> since a newer unblock command is still pending, row stays pending_apply
+    ack1 = alert_client.post("/sensor/blocked-ips/ack", json={"command_ids": [cmds[0]["id"]]}, headers=s_hdr)
+    assert ack1.status_code == 200 and ack1.get_json()["applied"] == [cmds[0]["id"]]
+    mid_row = alert_client.get("/blocked-ips", headers=h).get_json()["blocked"][0]
+    assert mid_row["status"] == "pending_apply"
+
+    # 5. Pi ACKs second command (unblock) -> row transitions to 'unblocked'
+    ack2 = alert_client.post("/sensor/blocked-ips/ack", json={"command_ids": [cmds[1]["id"]]}, headers=s_hdr)
+    assert ack2.status_code == 200 and ack2.get_json()["applied"] == [cmds[1]["id"]]
+    final_row = alert_client.get("/blocked-ips", headers=h).get_json()["blocked"][0]
+    assert final_row["status"] == "unblocked"
+    assert final_row["pending_action"] is None
+
+
+def test_expiry_while_sensor_offline_queues_unblock_until_acked(prot, alert_client):
+    h = hdr_for(prot, sub="1", username="alice")
+    skey = sensor_key_for(alert_client, prot, sub="1", username="alice")
+    s_hdr = {"X-Sensor-Key": skey}
+
+    # Sensor is online when block is created -> immediately 'active'
+    alert_client.post("/heartbeat", headers={"X-Service-Key": skey}, json={"host": "pi5", "packets": 10, "uptime": 10})
+    b_res = alert_client.post("/block-ip", json={"ip": "203.0.113.222", "minutes": 60}, headers=h)
+    assert b_res.status_code == 201
+    bid = b_res.get_json()["id"]
+    assert b_res.get_json()["status"] == "active"
+
+    # Now sensor goes offline AND the block's expiry passes
+    now = time.time()
+    con = prot.connect()
+    cur = con.cursor()
+    cur.execute("UPDATE sensor_status SET last_seen = %s WHERE owner_user_id=1", (now - 600,))
+    cur.execute("UPDATE blocked_ips SET expires_at = %s WHERE id=%s", (now - 10, bid))
+    con.commit()
+    con.close()
+
+    # Dashboard polls /blocked-ips -> instead of silently marking expired, it transitions to pending_apply (expire)
+    rows = alert_client.get("/blocked-ips", headers=h).get_json()["blocked"]
+    assert rows[0]["status"] == "pending_apply"
+    assert rows[0]["pending_action"] == "expire"
+
+    # Pi reconnects, polls pending_commands, sees the queued 'unblock' (target_status='expired'), and ACKs it
+    poll = alert_client.get("/sensor/blocked-ips", headers=s_hdr).get_json()
+    assert len(poll["pending_commands"]) == 1
+    cmd = poll["pending_commands"][0]
+    assert cmd["action"] == "unblock" and cmd["target_status"] == "expired"
+
+    alert_client.post("/sensor/blocked-ips/ack", json={"command_ids": [cmd["id"]]}, headers=s_hdr)
+    rows_after = alert_client.get("/blocked-ips", headers=h).get_json()["blocked"]
+    assert rows_after[0]["status"] == "expired"
+    assert rows_after[0]["pending_action"] is None

@@ -137,7 +137,7 @@ def auth(auth_mod):
 
 @pytest.fixture()
 def alerts(alert_mod):
-    _truncate(ALERTS_DSN, "alerts, sensor_status, email_cooldown, email_throttle")
+    _truncate(ALERTS_DSN, "alerts, sensor_status, email_cooldown, email_throttle, blocked_ips, firewall_commands")
     return alert_mod
 
 

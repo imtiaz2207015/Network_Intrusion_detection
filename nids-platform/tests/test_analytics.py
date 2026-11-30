@@ -18,6 +18,17 @@ def test_severity_rules(analytics_mod):
     assert sev("PortScan") == "Medium" and sev(None) == "Medium"
 
 
+def test_analytics_severity_matches_alert_service(analytics_mod, alert_mod):
+    samples = [
+        "DoS", "DoS/SYN Flood", "SYN Flood", "Malware", "Trojan",
+        "Web Attack", "Exploit", "BruteForce", "UDP Flood", "UDPFlood",
+        "ICMP Flood", "ICMPFlood", "PortScan", "ML-Detected",
+        "Suricata Alert", "Weird", "", None,
+    ]
+    for atype in samples:
+        assert analytics_mod.sev(atype) == alert_mod.severity(atype), f"Mismatch for {atype!r}"
+
+
 def test_summary_needs_a_token(analytics_client):
     assert analytics_client.get("/summary").status_code == 401
 
