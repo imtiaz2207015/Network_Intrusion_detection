@@ -148,9 +148,6 @@ export default function Help() {
     <div className="st help-page">
       <div style={{ marginBottom: 16 }}>
         <h2>Help &amp; Support</h2>
-        <p className="band-sub">
-          Quick answers to common setup and alert questions, or send a message directly to support.
-        </p>
       </div>
 
       <div className="st-cols">

@@ -76,7 +76,8 @@ body {
 .drawer-sensor-status,
 .drawer-logout-btn,
 .dash-feed-mobile,
-.mp-title-short {
+.mp-title-short,
+.an-range-short {
   display: none;
 }
 
@@ -565,8 +566,42 @@ body {
     min-width: 0;
   }
 
-  .topbar .theme-btn {
+  .topbar .theme-btn,
+  .topbar .topbar-account {
     flex-shrink: 0;
+    min-width: var(--tap);
+    min-height: var(--tap);
+  }
+
+  .dash-hour-svg {
+    min-width: 480px;
+    height: 170px;
+  }
+
+  .an-table-row {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    gap: 8px 10px;
+    padding: 11px 4px;
+  }
+
+  .an-row-rank {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .an-row-label {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .an-row-metrics {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .an-row-meter {
+    grid-column: 2 / 4;
+    grid-row: 2;
   }
 
   .under-attack-banner {
@@ -649,35 +684,91 @@ body {
     line-height: 1.35;
   }
 
-  /* 4d) Severity filter chips & Analytics range pills stay on a single horizontally scrollable row with no scrollbar */
-  .alerts-sev-row,
-  .as-sev-pills,
-  .an-controls .an-range-pills {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-    max-width: 100%;
-    width: 100%;
-    justify-content: flex-start;
+  /* 4d) Severity filter chips & Analytics range pills fit compactly on a single row inside the viewport */
+  .alerts-table-headbar {
+    padding: 10px 10px;
+    gap: 8px;
   }
 
-  .alerts-sev-row::-webkit-scrollbar,
-  .as-sev-pills::-webkit-scrollbar,
-  .an-controls .an-range-pills::-webkit-scrollbar {
+  .alerts-sev-row {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 4px;
+    max-width: 100%;
+    width: 100%;
+    justify-content: space-between;
+    overflow: visible;
+  }
+
+  .as-sev-pills {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+    max-width: 100%;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .an-controls .an-range-pills {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    padding: 3px;
+    max-width: 100%;
+    width: 100%;
+    overflow: visible;
+  }
+
+  .an-controls .an-range-full {
     display: none;
   }
 
-  .alerts-sev-pill,
-  .as-sev-pills .an-pill,
-  .an-controls .an-pill {
-    flex: 0 0 auto;
-    flex-shrink: 0;
+  .an-controls .an-range-short {
+    display: inline;
+  }
+
+  .alerts-sev-pill {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 4px;
+    min-height: 32px !important;
+    height: 32px;
+    font-size: 11px;
     white-space: nowrap;
-    min-height: var(--tap);
-    font-size: var(--fs-sm);
+  }
+
+  .alerts-sev-pill-dot {
+    width: 5px;
+    height: 5px;
+    flex-shrink: 0;
+  }
+
+  .alerts-sev-pill-count {
+    padding: 1px 4px;
+    font-size: 10px;
+    line-height: 1.2;
+  }
+
+  .as-sev-pills .an-pill {
+    padding: 6px 4px;
+    min-height: 34px !important;
+    height: 34px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+
+  .an-controls .an-pill {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    padding: 6px 4px;
+    min-height: 34px !important;
+    height: 34px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 
   .an-controls {
@@ -924,7 +1015,6 @@ body {
   }
 
   /* Modals become near-full-width centered sheets with 85dvh scroll & no close-button overlap */
-  .as-overlay,
   .blk-modal-backdrop,
   .cp-overlay {
     padding: 12px;
@@ -932,7 +1022,6 @@ body {
     overscroll-behavior: contain;
   }
 
-  .as-modal,
   .blk-modal,
   .cp-modal {
     width: 100%;
@@ -944,6 +1033,27 @@ body {
     overscroll-behavior: contain;
     padding: 16px var(--pad-card) max(16px, env(safe-area-inset-bottom));
     border-radius: 16px;
+  }
+
+  /* Bottom-sheet modals (Alert Details + AI Assistant) stretch edge-to-edge cleanly on mobile */
+  .ad-backdrop,
+  .as-overlay {
+    align-items: flex-end;
+    padding: 0;
+    overscroll-behavior: contain;
+  }
+
+  .ad-modal,
+  .as-modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: 88dvh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    border-radius: 14px 14px 0 0;
+    padding: 18px var(--pad-card) max(18px, env(safe-area-inset-bottom));
   }
 
   .as-x {
@@ -1031,6 +1141,12 @@ body {
     flex-direction: column;
     align-items: stretch;
     gap: 10px;
+  }
+
+  .as-search-wrap {
+    flex: none;
+    width: 100%;
+    min-width: 0;
   }
 
   .as-search {
@@ -1210,7 +1326,7 @@ body {
     grid-template-columns: minmax(0, 1fr) auto;
     row-gap: 8px;
     column-gap: 8px;
-    padding: 12px 2px;
+    padding: 12px 14px;
   }
 
   .as-r-ip {
@@ -1292,17 +1408,19 @@ body {
   /* Auth pages at <= 480px */
   .sp,
   .au {
-    padding: 10px;
+    padding: 14px 12px 24px;
+    gap: 14px;
+  }
+
+  .sp-left {
+    padding: 22px 18px 20px;
+    border-radius: 14px;
   }
 
   .sp-right,
   .au-box {
-    padding: 46px var(--pad-page) 22px;
-    border-radius: 0 0 20px 20px;
-  }
-
-  .au-box {
-    border-radius: 20px;
+    padding: 20px 18px 24px;
+    border-radius: 14px;
   }
 }
 

@@ -41,12 +41,25 @@ export function resolveTheme(pref = getTheme()) {
   return getSystemTheme();
 }
 
+function syncDomTheme(effective) {
+  if (typeof document === 'undefined') return;
+  const mode = effective === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', mode);
+  document.documentElement.style.colorScheme = mode;
+  if (document.body) {
+    document.body.setAttribute('data-theme', mode);
+    document.body.style.colorScheme = mode;
+  }
+  const tc = document.querySelector('meta[name="theme-color"]');
+  if (tc) {
+    tc.setAttribute('content', mode === 'light' ? '#f1f5f9' : '#0e1114');
+  }
+}
+
 export function applyTheme(t) {
   const choice = t === 'dark' || t === 'light' || t === 'system' ? t : 'system';
   const effective = resolveTheme(choice);
-  if (typeof document !== 'undefined') {
-    document.documentElement.setAttribute('data-theme', effective);
-  }
+  syncDomTheme(effective);
   try {
     localStorage.setItem(KEY, choice);
   } catch {
@@ -70,7 +83,7 @@ export function applyTextSize(s) {
 
 // Initialize theme, text size & pause CSS animations when tab is hidden
 if (typeof document !== 'undefined') {
-  document.documentElement.setAttribute('data-theme', resolveTheme(getTheme()));
+  syncDomTheme(resolveTheme(getTheme()));
   document.documentElement.setAttribute('data-text-size', getTextSize());
   const syncVis = () => {
     document.documentElement.setAttribute('data-tab-hidden', document.hidden ? 'true' : 'false');
@@ -89,9 +102,7 @@ export function useTheme() {
       const currentResolved = resolveTheme(currentPref);
       setT(currentPref);
       setResolved(currentResolved);
-      if (typeof document !== 'undefined') {
-        document.documentElement.setAttribute('data-theme', currentResolved);
-      }
+      syncDomTheme(currentResolved);
     };
 
     window.addEventListener('themechange', sync);
@@ -101,8 +112,8 @@ export function useTheme() {
       const currentPref = getTheme();
       const currentResolved = resolveTheme(currentPref);
       setResolved(currentResolved);
-      if (currentPref === 'system' && typeof document !== 'undefined') {
-        document.documentElement.setAttribute('data-theme', currentResolved);
+      if (currentPref === 'system') {
+        syncDomTheme(currentResolved);
       }
     };
 

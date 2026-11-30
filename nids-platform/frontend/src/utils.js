@@ -5,9 +5,17 @@ import { parseTimeMs } from './format';
 
 export function severity(type) {
   const t = (type || '').toLowerCase();
-  if (t.includes('dos') || t.includes('syn')) return 'Critical';
+  if (
+    t.includes('dos') ||
+    t.includes('syn') ||
+    t.includes('malware') ||
+    t.includes('trojan') ||
+    t.includes('web attack') ||
+    t.includes('exploit')
+  ) {
+    return 'Critical';
+  }
   if (t.includes('brute') || t.includes('udp') || t.includes('icmp')) return 'High';
-  if (t.includes('low') || t.includes('info') || t.includes('benign')) return 'Low';
   return 'Medium';
 }
 
@@ -29,7 +37,7 @@ export function plainName(type, alertOrSignature = null) {
   if (sig) {
     const sUp = sig.toUpperCase();
     if (sUp.includes('SCAN') && (sUp.includes('3306') || sUp.includes('MYSQL'))) {
-      return 'Someone scanned your database (MySQL, port 3306)';
+      return 'Someone scanned your database';
     }
     if (sUp.includes('SCAN') && sUp.includes('SSH')) {
       return 'Someone scanned your SSH login service';
@@ -51,7 +59,7 @@ export function plainName(type, alertOrSignature = null) {
   if (key.startsWith('et ') || key.startsWith('suricata ') || key.startsWith('gpl ')) {
     const rUp = raw.toUpperCase();
     if (rUp.includes('SCAN') && (rUp.includes('3306') || rUp.includes('MYSQL'))) {
-      return 'Someone scanned your database (MySQL, port 3306)';
+      return 'Someone scanned your database';
     }
     if (rUp.includes('SCAN')) return 'Someone scanned your network';
     return raw;

@@ -276,9 +276,6 @@ export default function Assistant() {
       <div className="as-header">
         <div>
           <h2>AI Incident Assistant</h2>
-          <p className="band-sub">
-            Select any alert below for a plain-English explanation and step-by-step fix.
-          </p>
         </div>
         <div className="as-header-meta mono">
           <span>{filteredAlerts.length} {filteredAlerts.length === 1 ? 'alert' : 'alerts'}</span>
@@ -367,7 +364,6 @@ export default function Assistant() {
               >
                 <div className="as-day-title">
                   <span>{g.label}</span>
-                  <span className="mono as-day-date">{g.key}</span>
                 </div>
                 <span className="as-day-right">
                   <small className="mono">{g.items.length} {g.items.length === 1 ? 'alert' : 'alerts'}</small>
@@ -396,8 +392,7 @@ export default function Assistant() {
                           <span className="as-ip-dst">→ {a.dst || '-'}{portOf(a)}</span>
                         </div>
                         <div className="as-r-time mono" title={formatAbsoluteTime(a.time)}>
-                          <span className="as-time-main">{tp.date}</span>
-                          {tp.age && <span className="as-time-age">{tp.age}</span>}
+                          <span className="as-time-main">{tp.clock}</span>
                         </div>
                         <button
                           type="button"

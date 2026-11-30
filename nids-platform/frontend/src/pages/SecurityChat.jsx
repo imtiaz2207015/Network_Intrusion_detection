@@ -25,11 +25,25 @@ function renderInline(text) {
   });
 }
 
+function isTableSep(line) {
+  return /^\|?[\s:-]+\|[\s|:-]*$/.test(line.trim());
+}
+
+function splitTableRow(line) {
+  let s = line.trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|')) s = s.slice(0, -1);
+  return s.split('|').map((c) => c.trim());
+}
+
 function FormattedMessage({ content }) {
   const lines = String(content || '').split('\n');
   const blocks = [];
   let listItems = [];
   let listType = null;
+  let tableRows = [];
+  let inCode = false;
+  let codeLines = [];
 
   function flushList() {
     if (!listItems.length) return;
@@ -45,13 +59,93 @@ function FormattedMessage({ content }) {
     listType = null;
   }
 
+  function flushTable() {
+    if (!tableRows.length) return;
+    const filtered = tableRows.filter((r) => !isTableSep(r));
+    if (filtered.length > 0) {
+      const head = splitTableRow(filtered[0]);
+      const body = filtered.slice(1).map(splitTableRow);
+      blocks.push(
+        <div key={`tbl-${blocks.length}`} className="sc-fmt-table-wrap">
+          <table className="sc-fmt-table">
+            <thead>
+              <tr>
+                {head.map((h, idx) => (
+                  <th key={idx}>{renderInline(h)}</th>
+                ))}
+              </tr>
+            </thead>
+            {body.length > 0 && (
+              <tbody>
+                {body.map((row, rIdx) => (
+                  <tr key={rIdx}>
+                    {row.map((cell, cIdx) => (
+                      <td key={cIdx}>{renderInline(cell)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            )}
+          </table>
+        </div>
+      );
+    }
+    tableRows = [];
+  }
+
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
     const trimmed = raw.trim();
-    if (!trimmed) {
+
+    if (trimmed.startsWith('```')) {
       flushList();
+      flushTable();
+      if (inCode) {
+        blocks.push(
+          <pre key={`code-${blocks.length}`} className="sc-fmt-pre mono">
+            <code>{codeLines.join('\n')}</code>
+          </pre>
+        );
+        codeLines = [];
+        inCode = false;
+      } else {
+        inCode = true;
+      }
       continue;
     }
+
+    if (inCode) {
+      codeLines.push(raw);
+      continue;
+    }
+
+    if (!trimmed) {
+      flushList();
+      flushTable();
+      continue;
+    }
+
+    // Markdown table row
+    if (trimmed.includes('|') && (trimmed.startsWith('|') || trimmed.endsWith('|') || tableRows.length > 0)) {
+      flushList();
+      tableRows.push(trimmed);
+      continue;
+    } else if (tableRows.length > 0) {
+      flushTable();
+    }
+
+    // Markdown headings (#, ##, ###, ####)
+    const hMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
+    if (hMatch) {
+      flushList();
+      blocks.push(
+        <h4 key={`h-${blocks.length}`} className="sc-fmt-h">
+          {renderInline(hMatch[1])}
+        </h4>
+      );
+      continue;
+    }
+
     const ulMatch = trimmed.match(/^[-*•]\s+(.+)$/);
     const olMatch = trimmed.match(/^\d+[.)]\s+(.+)$/);
     if (ulMatch) {
@@ -73,7 +167,15 @@ function FormattedMessage({ content }) {
       </p>
     );
   }
+  if (codeLines.length > 0) {
+    blocks.push(
+      <pre key={`code-${blocks.length}`} className="sc-fmt-pre mono">
+        <code>{codeLines.join('\n')}</code>
+      </pre>
+    );
+  }
   flushList();
+  flushTable();
 
   return <div className="sc-fmt">{blocks}</div>;
 }
@@ -146,7 +248,7 @@ export default function SecurityChat() {
     setError('');
     setInput('');
     if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
+      textareaRef.current.style.height = '34px';
     }
 
     const tempId = `tmp-${tmpSeqRef.current++}`;
@@ -216,157 +318,162 @@ export default function SecurityChat() {
     setInput(val);
     if (error) setError('');
     const el = e.target;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 130)}px`;
+    el.style.height = '34px';
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 34), 130)}px`;
+  }
+
+  function findPromptBefore(idx) {
+    for (let i = idx - 1; i >= 0; i--) {
+      if (messages[i]?.role === 'user' && messages[i]?.content) {
+        return messages[i].content;
+      }
+    }
+    return '';
   }
 
   return (
     <div className="sc-page">
-      <section className="card sc-shell" aria-label="AI Chat">
-        {/* Header */}
-        <header className="sc-head">
-          <div className="sc-head-top">
-            <div className="sc-head-title-wrap">
-              <div className="sc-head-icon" aria-hidden="true">
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M12 2L4 5.5v6c0 5.3 3.4 9.9 8 11.5 4.6-1.6 8-6.2 8-11.5v-6L12 2z" />
-                  <path d="M9.5 11.5h5M12 9v5" />
-                </svg>
-              </div>
-              <div>
-                <h2>AI Chat</h2>
-                <p className="sc-privacy-note">
-                  Recent alert summaries (including IP addresses) from your account are sent to the AI provider as context.
-                </p>
-              </div>
-            </div>
-
-            <div className="sc-head-actions">
-              <span
-                className={'badge mono sc-usage-badge' + (atLimit ? ' at-limit' : '')}
-                aria-live="polite"
-              >
-                {used}/{limit} messages today
-              </span>
-              <button
-                type="button"
-                className="btn ghost sm sc-clear-btn"
-                onClick={handleClear}
-                disabled={clearing || sending || messages.length === 0}
-              >
-                {clearing ? 'Clearing...' : 'Clear chat'}
-              </button>
-            </div>
-          </div>
-        </header>
-
-        {/* Scrollable Message List */}
+      <section className="sc-shell" aria-label="Security advisor conversation">
+        {/* Scrollable Editorial Message Stream */}
         <div className="sc-messages" role="log" aria-live="polite" aria-label="Chat messages">
-          {loading ? (
-            <div className="sc-empty">
-              <p className="mono" style={{ color: 'var(--muted)' }}>Loading conversation...</p>
-            </div>
-          ) : messages.length === 0 && !sending ? (
-            <div className="sc-empty">
-              <div className="sc-empty-icon" aria-hidden="true">
-                <svg
-                  width="28"
-                  height="28"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-                </svg>
+          <div className="sc-stream">
+            {loading ? (
+              <div className="sc-empty">
+                <p className="mono" style={{ color: 'var(--muted)' }}>Loading conversation...</p>
               </div>
-              <h3>Ask a network security question</h3>
-              <p>
-                Learn about PortScans, SYN floods, brute-force attacks, hardening SSH, or how to use SentinelIQ.
-              </p>
-              <div className="sc-starters" role="group" aria-label="Starter questions">
-                {STARTER_CHIPS.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    className="sc-chip"
-                    disabled={sending || atLimit}
-                    onClick={() => sendMessage(q)}
-                  >
-                    {q}
-                  </button>
-                ))}
+            ) : messages.length === 0 && !sending ? (
+              <div className="sc-empty">
+                <h3>What can I help you secure?</h3>
+                <p>
+                  Ask about recent alerts, suspicious IPs, PortScans, SYN floods, brute-force attacks, or hardening your network.
+                </p>
+                <div className="sc-starters" role="group" aria-label="Starter questions">
+                  {STARTER_CHIPS.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      className="sc-chip"
+                      disabled={sending || atLimit}
+                      onClick={() => sendMessage(q)}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          ) : (
-            <>
-              {messages.map((m) => {
-                const isUser = m.role === 'user';
-                return (
-                  <div
-                    key={m.id}
-                    className={'sc-msg-row ' + (isUser ? 'is-user' : 'is-assistant')}
-                  >
-                    {!isUser && (
-                      <div className="sc-bot-avatar mono" aria-hidden="true">
-                        AI
+            ) : (
+              <>
+                {messages.map((m, idx) => {
+                  const isUser = m.role === 'user';
+                  if (isUser) {
+                    return (
+                      <div key={m.id} className="sc-msg-row is-user">
+                        <div
+                          className="sc-user-pill"
+                          title={m.created_at ? formatAbsoluteTime(m.created_at) : ''}
+                        >
+                          {m.content}
+                        </div>
                       </div>
-                    )}
-                    <div className={'sc-bubble ' + (isUser ? 'is-user' : 'is-assistant')}>
-                      <div className="sc-bubble-text">
-                        {isUser ? m.content : <FormattedMessage content={m.content} />}
+                    );
+                  }
+
+                  const prevPrompt = findPromptBefore(idx);
+                  const isCopied = copiedId === m.id;
+
+                  return (
+                    <article key={m.id} className="sc-ai-turn">
+                      <div className="sc-ai-head">
+                        <span className="sc-ai-avatar" aria-hidden="true">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M12 2L4 5.5v6c0 5.3 3.4 9.9 8 11.5 4.6-1.6 8-6.2 8-11.5v-6L12 2z" />
+                            <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+                          </svg>
+                        </span>
+                        <span className="sc-ai-name">SentinelIQ AI</span>
                       </div>
-                      <div className="sc-bubble-foot">
-                        {m.created_at && (
-                          <span
-                            className="sc-bubble-time mono"
-                            title={formatAbsoluteTime(m.created_at)}
-                          >
-                            {formatTimestamp(m.created_at)}
-                          </span>
-                        )}
-                        {!isUser && (
+
+                      <div className="sc-ai-body">
+                        <div className="sc-ai-prose">
+                          <FormattedMessage content={m.content} />
+                        </div>
+
+                        {/* Subtle AI Action Toolbar (Copy + Regenerate + Timestamp) */}
+                        <div className="sc-ai-toolbar">
                           <button
                             type="button"
-                            className="sc-copy-btn mono"
+                            className={'sc-icon-btn' + (isCopied ? ' active' : '')}
                             onClick={() => copyReply(m.id, m.content)}
+                            title={isCopied ? 'Copied' : 'Copy response'}
                             aria-label="Copy response"
                           >
-                            {copiedId === m.id ? '✓ Copied' : 'Copy'}
+                            {isCopied ? (
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="20 6 9 17 4 12" />
+                              </svg>
+                            ) : (
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                              </svg>
+                            )}
                           </button>
-                        )}
+
+                          {prevPrompt && (
+                            <button
+                              type="button"
+                              className="sc-icon-btn"
+                              disabled={sending || atLimit}
+                              onClick={() => sendMessage(prevPrompt)}
+                              title="Regenerate response"
+                              aria-label="Regenerate response"
+                            >
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="1 4 1 10 7 10" />
+                                <polyline points="23 20 23 14 17 14" />
+                                <path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15" />
+                              </svg>
+                            </button>
+                          )}
+
+                          {m.created_at && (
+                            <span
+                              className="sc-turn-time mono"
+                              title={formatAbsoluteTime(m.created_at)}
+                            >
+                              {formatTimestamp(m.created_at)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+
+                {sending && (
+                  <div className="sc-ai-turn" role="status" aria-label="Thinking">
+                    <div className="sc-ai-head">
+                      <span className="sc-ai-avatar" aria-hidden="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M12 2L4 5.5v6c0 5.3 3.4 9.9 8 11.5 4.6-1.6 8-6.2 8-11.5v-6L12 2z" />
+                          <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+                        </svg>
+                      </span>
+                      <span className="sc-ai-name">SentinelIQ AI</span>
+                    </div>
+                    <div className="sc-ai-body">
+                      <div className="sc-typing">
+                        <span className="sc-dot" />
+                        <span className="sc-dot" />
+                        <span className="sc-dot" />
                       </div>
                     </div>
                   </div>
-                );
-              })}
-
-              {sending && (
-                <div className="sc-msg-row is-assistant" role="status" aria-label="AI Chat is typing">
-                  <div className="sc-bot-avatar mono" aria-hidden="true">
-                    AI
-                  </div>
-                  <div className="sc-bubble is-assistant sc-typing">
-                    <span className="sc-dot" />
-                    <span className="sc-dot" />
-                    <span className="sc-dot" />
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-          <div ref={listEndRef} />
+                )}
+              </>
+            )}
+            <div ref={listEndRef} />
+          </div>
         </div>
 
         {/* Error Banner */}
@@ -379,60 +486,67 @@ export default function SecurityChat() {
           </div>
         )}
 
-        {/* Fixed Bottom Input Bar */}
-        <form
-          className="sc-input-bar"
-          onSubmit={(e) => {
-            e.preventDefault();
-            sendMessage();
-          }}
-        >
-          <div className="sc-input-wrap">
+        {/* Floating Pill Composer Bar */}
+        <div className="sc-composer-outer">
+          <form
+            className="sc-pill-bar"
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendMessage();
+            }}
+          >
+            <button
+              type="button"
+              className="sc-plus-btn"
+              onClick={handleClear}
+              disabled={clearing || sending || messages.length === 0}
+              title={messages.length ? 'New conversation (clear chat)' : 'New conversation'}
+              aria-label="New conversation"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+
             <textarea
               ref={textareaRef}
-              className="input sc-textarea"
+              className="sc-pill-input"
               rows={1}
               maxLength={MAX_CHARS}
               placeholder={
                 atLimit
                   ? `Daily limit reached (${limit}/${limit} messages today)`
-                  : 'Ask about recent alerts, why a flow was flagged, or network defense...'
+                  : 'Write a message...'
               }
-              aria-label="Message AI Chat"
+              aria-label="Write a message"
               value={input}
               disabled={sending || atLimit}
               onChange={handleInputChange}
               onKeyDown={handleKeyDown}
             />
-            {input.length > 380 && (
-              <span className="mono sc-char-count">
-                {input.length}/{MAX_CHARS}
-              </span>
-            )}
-          </div>
-          <button
-            type="submit"
-            className="btn sc-send-btn"
-            disabled={sending || atLimit || !input.trim()}
-            aria-label="Send message"
-          >
-            <span>Send</span>
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+
+            <span
+              className={'mono sc-quota-tag' + (atLimit ? ' at-limit' : '')}
+              title={`${used} of ${limit} daily AI messages used`}
             >
-              <line x1="22" y1="2" x2="11" y2="13" />
-              <polygon points="22 2 15 22 11 13 2 9 22 2" />
-            </svg>
-          </button>
-        </form>
+              {used}/{limit}
+            </span>
+
+            <button
+              type="submit"
+              className="sc-pill-send"
+              disabled={sending || atLimit || !input.trim()}
+              aria-label="Send message"
+              title="Send message"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="12" y1="19" x2="12" y2="5" />
+                <polyline points="5 12 12 5 19 12" />
+              </svg>
+            </button>
+          </form>
+        </div>
       </section>
     </div>
   );

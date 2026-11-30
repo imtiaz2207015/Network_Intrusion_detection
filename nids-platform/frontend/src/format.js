@@ -99,16 +99,17 @@ export function formatAbsoluteTime(t) {
 }
 
 export function formatTimeParts(t) {
-  if (!t) return { date: '—', age: '' };
+  if (!t) return { date: '—', clock: '—', age: '' };
   const d = new Date(String(t).trim().replace(' ', 'T'));
   const ms = parseTimeMs(t);
-  if (isNaN(d) || isNaN(ms)) return { date: String(t), age: '' };
+  if (isNaN(d) || isNaN(ms)) return { date: String(t), clock: String(t), age: '' };
   const month = MONTHS[d.getMonth()];
   const day = d.getDate();
   const clock = formatClock(d.getHours(), d.getMinutes());
   const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
   return {
     date: `${month} ${day}, ${clock}`,
+    clock,
     age: shortAge(s),
   };
 }

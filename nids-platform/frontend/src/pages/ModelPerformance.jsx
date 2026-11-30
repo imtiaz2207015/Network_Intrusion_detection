@@ -84,9 +84,6 @@ export default function ModelPerformance() {
     <div style={{ display: 'grid', gap: 16 }}>
       <div>
         <h2>Model Performance</h2>
-        <p style={{ color: 'var(--muted)', margin: '4px 0 0', fontSize: 13 }}>
-          {metrics.dataset} · {metrics.split} · offline held-out test set
-        </p>
       </div>
 
       <div className="card">

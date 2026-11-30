@@ -124,6 +124,37 @@ export function SeverityBadge({ level, className = '' }) {
   );
 }
 
+export function UserAvatar({ user, className = 'avatar', onClick, title }) {
+  const [imgErr, setImgErr] = useState(false);
+  const src = user?.avatar_url || '';
+  const initial = (user?.username || '?')[0].toUpperCase();
+
+  useEffect(() => {
+    setImgErr(false);
+  }, [src]);
+
+  const showImg = Boolean(src && !imgErr);
+  return (
+    <div
+      className={className + (showImg ? ' has-photo' : '')}
+      onClick={onClick}
+      title={title}
+      style={onClick ? { cursor: 'pointer' } : undefined}
+    >
+      {showImg ? (
+        <img
+          src={src}
+          alt={`${user?.username || 'User'} avatar`}
+          className="user-avatar-img"
+          onError={() => setImgErr(true)}
+        />
+      ) : (
+        initial
+      )}
+    </div>
+  );
+}
+
 export function ThemeToggle() {
   const [, setT, resolved] = useTheme();
   const isDark = resolved === 'dark';

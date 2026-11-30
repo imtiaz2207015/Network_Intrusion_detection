@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { NavLink, Link, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext';
-import { ThemeToggle } from './ui';
+import { ThemeToggle, UserAvatar } from './ui';
 import { useCriticalNotifier, AlertToastStack } from './notify';
 import { severity, parseAlertTimeMs, usePolling } from './utils';
 import { isCurrentlyBlocked } from './BlockedIps';
@@ -25,7 +25,6 @@ const navGroups = [
     label: 'Analysis',
     items: [
       { to: '/analytics', label: 'Analytics', icon: 'M4 20V10M10 20V4M16 20v-8M22 20H2' },
-      { to: '/models', label: 'Model Performance', icon: 'M12 2a10 10 0 100 20 10 10 0 000-20zM12 6a6 6 0 100 12 6 6 0 000-12zM12 10a2 2 0 100 4 2 2 0 000-4z' },
       { to: '/assistant', label: 'AI Assistant', icon: 'M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z' },
       { to: '/chat', label: 'AI Chat', icon: 'M12 2L4 5.5v6c0 5.3 3.4 9.9 8 11.5 4.6-1.6 8-6.2 8-11.5v-6L12 2zM9.5 11.5h5M12 9v5' },
     ],
@@ -38,8 +37,6 @@ const navGroups = [
     ],
   },
 ];
-
-const links = navGroups.flatMap((g) => g.items);
 
 function updateFaviconBadge(count) {
   try {
@@ -261,9 +258,6 @@ export default function Layout() {
     else setCollapsed((c) => !c);
   };
 
-  const current = links.find((l) => l.to === pathname);
-  const title = current ? current.label : 'Overview';
-
   return (
     <div className={'layout' + (collapsed ? ' collapsed' : '') + (underAttack ? ' under-attack' : '')}>
       {welcome && (
@@ -279,7 +273,7 @@ export default function Layout() {
             <div className="login-welcome-text">
               <span className="mono login-welcome-kicker">SESSION AUTHENTICATED · TELEMETRY LINK ACTIVE</span>
               <strong>Welcome back, {user.username}</strong>
-              <small className="mono">Role: {user.role} · Syncing live sensor &amp; ML engine...</small>
+              <small className="mono">Syncing live sensor &amp; ML engine...</small>
             </div>
           </div>
         </div>
@@ -320,26 +314,12 @@ export default function Layout() {
           <SensorBadge showFull />
         </div>
         <div className="side-foot">
-          <div className="avatar">{(user.username || '?')[0].toUpperCase()}</div>
+          <UserAvatar user={user} className="avatar" />
           <div style={{ minWidth: 0, flex: 1 }}>
             <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {user.username}
             </b>
-            <span className="side-role-pill mono">{user.role}</span>
           </div>
-          <button
-            type="button"
-            className="side-logout-icon"
-            onClick={handleLogout}
-            aria-label="Log out"
-            title="Log out"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4" />
-              <polyline points="16 17 21 12 16 7" />
-              <line x1="21" y1="12" x2="9" y2="12" />
-            </svg>
-          </button>
         </div>
         <button type="button" className="btn ghost drawer-logout-btn" onClick={handleLogout}>
           Log out
@@ -351,13 +331,14 @@ export default function Layout() {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
           </button>
-          <nav className="topbar-crumb" aria-label="Breadcrumb">
-            <Link to="/" className="crumb-home">Home</Link>
-            <span className="crumb-sep" aria-hidden="true">/</span>
-            <span className="crumb-current" aria-current="page">{title}</span>
-          </nav>
-          <SensorBadge />
-          <ThemeToggle />
+          <div className="topbar-right">
+            <SensorBadge />
+            <ThemeToggle />
+            <Link to="/settings" className="topbar-account" aria-label="Account settings" title={`Account settings (${user.username})`}>
+              <UserAvatar user={user} className="avatar topbar-avatar" />
+              <span className="topbar-uname">{user.username}</span>
+            </Link>
+          </div>
         </header>
 
         {underAttack && (

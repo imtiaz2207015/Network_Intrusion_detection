@@ -11,18 +11,25 @@ import {
   suggestedSteps,
 } from '../utils';
 import { Skeleton, ErrorBox, SeverityBadge } from '../ui';
-import { formatTimeParts, formatAbsoluteTime, downloadCSV } from '../format';
+import { formatTimeParts, formatAbsoluteTime } from '../format';
 import { useAuth } from '../AuthContext';
-import { alertsApi } from '../api';
+import { alertsApi, blockIp, DEFAULT_BLOCK_MINUTES } from '../api';
 import {
   useBlockedIps,
-  BlockIpModal,
   BlockedIpChip,
 } from '../BlockedIps';
 
 const PAGE = 20;
 const TYPES = ['', 'PortScan', 'BruteForce', 'DoS', 'Web Attack', 'Malware', 'UDP Flood', 'ICMP Flood'];
 const GROUP_WINDOW_MS = 10 * 60 * 1000;
+const NEW_BADGE_WINDOW_MS = 24 * 60 * 60 * 1000; // "new" badge only stays highlighted for 24 hours
+
+function isStillRecentNew(status, timeStr) {
+  if (String(status || 'new').toLowerCase() !== 'new') return false;
+  const ms = parseAlertTimeMs(timeStr);
+  if (isNaN(ms)) return true;
+  return Date.now() - ms <= NEW_BADGE_WINDOW_MS;
+}
 
 function isSuricataAlert(a) {
   return String(a?.source || '').toLowerCase() === 'suricata';
@@ -211,9 +218,11 @@ function AlertDetailsModal({
   status,
   activeBlock,
   isViewer,
+  protectionMode,
+  token,
   statusMsg,
   onClose,
-  onBlock,
+  onBlocked,
   onUnblock,
   onMarkInvestigated,
 }) {
@@ -222,11 +231,24 @@ function AlertDetailsModal({
   const [sigCopied, setSigCopied] = useState(false);
   const [allCopied, setAllCopied] = useState(false);
   const [showAllRelated, setShowAllRelated] = useState(false);
+  const [blockState, setBlockState] = useState('idle'); // 'idle' | 'loading' | 'success' | 'error'
+  const [blockErr, setBlockErr] = useState('');
+  const [unblockBusy, setUnblockBusy] = useState(false);
 
   const a = group.primary;
+
+  useEffect(() => {
+    setBlockState('idle');
+    setBlockErr('');
+    setUnblockBusy(false);
+  }, [a.id]);
   const sev = severity(a.type);
   const adv = getAdvice(a.type);
-  const steps = suggestedSteps(a.type);
+  const steps = useMemo(() => {
+    const raw = suggestedSteps(a.type);
+    const filtered = raw.filter((s) => !/\bblock\b/i.test(s));
+    return filtered.length ? filtered : raw;
+  }, [a.type]);
   const tp = formatTimeParts(a.time);
   const protocol = inferProtocol(a);
   const rawSignature = a.signature
@@ -326,9 +348,11 @@ function AlertDetailsModal({
             </h2>
             <div className="ad-badges">
               <SeverityBadge level={sev} />
-              <span className={'status-pill ' + status}>
-                <i /> {status}
-              </span>
+              {(status !== 'new' || isStillRecentNew(status, a.time)) && (
+                <span className={'status-pill ' + status}>
+                  <i /> {status}
+                </span>
+              )}
               {group.items.length > 1 && (
                 <span className="alerts-group-badge mono">x{group.items.length}</span>
               )}
@@ -473,8 +497,8 @@ function AlertDetailsModal({
             <div className="ad-sec-label">ML model info</div>
             <div className="ad-info-grid">
               <div className="ad-info-item">
-                <small>Confidence score</small>
-                <b className="mono">{mlInfo.score}</b>
+                <small>Model</small>
+                <b className="mono">Live Binary RF (23 features)</b>
               </div>
               <div className="ad-info-item">
                 <small>Top features</small>
@@ -492,28 +516,63 @@ function AlertDetailsModal({
           </ol>
         </section>
 
-        {statusMsg && (
-          <div style={{ color: 'var(--danger)', fontSize: 13 }}>{statusMsg}</div>
+        {(statusMsg || blockErr) && (
+          <div className="help-banner err" role="alert" style={{ fontSize: 13 }}>
+            <span>!</span>
+            <span>{blockErr || statusMsg}</span>
+          </div>
         )}
 
         {/* 8. Actions row */}
         <div className="ad-actions">
-          {!isViewer && a.src && a.src !== '-' && (
+          {a.src && a.src !== '-' && (
             activeBlock ? (
               <button
                 type="button"
                 className="btn ghost"
-                onClick={() => onUnblock(activeBlock)}
+                disabled
+                aria-disabled="true"
+                title="This IP is already blocked. Manage it from the Blocked IPs page."
               >
-                Unblock IP
+                Already blocked
+              </button>
+            ) : protectionMode === 'manual' ? (
+              <button
+                type="button"
+                className="btn"
+                disabled={blockState === 'loading' || blockState === 'success'}
+                onClick={async () => {
+                  setBlockState('loading');
+                  setBlockErr('');
+                  try {
+                    const created = await blockIp(token, {
+                      ip: a.src,
+                      alertId: a.id,
+                      minutes: DEFAULT_BLOCK_MINUTES,
+                    });
+                    setBlockState('success');
+                    if (onBlocked) onBlocked(created, a.src);
+                  } catch (e) {
+                    setBlockState('error');
+                    setBlockErr(e.message || 'Could not block this IP.');
+                  }
+                }}
+              >
+                {blockState === 'loading'
+                  ? 'Blocking...'
+                  : blockState === 'success'
+                    ? 'Blocked ✓'
+                    : 'Block this IP'}
               </button>
             ) : (
               <button
                 type="button"
-                className="btn"
-                onClick={() => onBlock({ ip: a.src, alertId: a.id })}
+                className="btn ghost"
+                disabled
+                title="Auto-blocking is handling this"
+                aria-disabled="true"
               >
-                Block IP
+                Block this IP
               </button>
             )
           )}
@@ -579,12 +638,24 @@ export default function Alerts() {
   const [local, setLocal] = useState({});
   const [msg, setMsg] = useState('');
   const [freshIds, setFreshIds] = useState(new Set());
-  const [blockTarget, setBlockTarget] = useState(null);
+  const [protectionMode, setProtectionMode] = useState('auto');
   const [blockToastIp, setBlockToastIp] = useState('');
   const seenRef = useRef(null);
 
   const blockedState = useBlockedIps();
   const { activeMap, activeList, addOptimisticBlock, unblockIp } = blockedState;
+
+  useEffect(() => {
+    let alive = true;
+    alertsApi('/protection', { token })
+      .then((d) => {
+        if (alive && d) {
+          setProtectionMode(d.mode === 'manual' ? 'manual' : 'auto');
+        }
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [token]);
 
   async function changeStatus(id, s) {
     try {
@@ -715,9 +786,6 @@ export default function Alerts() {
       <div className="alerts-header">
         <div>
           <h2>Intrusion Alerts</h2>
-          <p className="band-sub">
-            Threats detected on your network. Review them and block suspicious devices.
-          </p>
         </div>
         <div className="alerts-header-right">
           <span className="badge mono">
@@ -726,18 +794,6 @@ export default function Alerts() {
           <Link to="/blocked" className="btn ghost sm">
             Blocked IPs ({activeList.length})
           </Link>
-          <button
-            className="btn ghost sm"
-            disabled={!data || !visibleAlerts.length}
-            onClick={() => downloadCSV(visibleAlerts)}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            <span>Export CSV</span>
-          </button>
         </div>
       </div>
 
@@ -926,13 +982,15 @@ export default function Alerts() {
                     const a = grp.primary;
                     const count = grp.items.length;
                     const sev = severity(a.type);
-                    const adv = getAdvice(a.type);
                     const isFresh = grp.items.some((item) => freshIds.has(item.id));
                     const isDeepLinked = grp.items.some((item) => highlightedId === item.id);
                     const st = local[a.id] ?? a.status ?? 'new';
+                    const showStatusBadge = st !== 'new' || isStillRecentNew(st, a.time);
                     const activeBlock = activeMap.get(a.src);
                     const tp = formatTimeParts(a.time);
                     const dest = `${a.dst || '-'}${a.dport && a.dport !== '-' ? ':' + a.dport : ''}`;
+                    const friendly = plainName(a.type, a);
+                    const showTech = friendly.toLowerCase() !== String(a.type || '').toLowerCase();
 
                     return (
                       <tr
@@ -961,19 +1019,23 @@ export default function Alerts() {
                         </td>
                         <td className="alerts-type-cell">
                           <div className="alerts-type-wrap">
-                            <span className="alert-plain-title">{plainName(a.type, a)}</span>
+                            <span className="alert-plain-title">{friendly}</span>
                             {count > 1 && (
                               <span className="alerts-group-badge mono" title={`${count} repeated alerts within 10 minutes`}>
                                 ×{count}
                               </span>
                             )}
                           </div>
-                          <span className="alerts-attack-sub">{adv.what}</span>
+                          {showTech && <span className="alert-tech-sub">{a.type}</span>}
                         </td>
                         <td>
-                          <span className={'status-pill ' + st}>
-                            <i /> {st}
-                          </span>
+                          {showStatusBadge ? (
+                            <span className={'status-pill ' + st}>
+                              <i /> {st}
+                            </span>
+                          ) : (
+                            <span className="mono" style={{ color: 'var(--text-2)', fontSize: 12 }}>—</span>
+                          )}
                         </td>
                         <td className="mono alerts-srcdst-cell">
                           <div className="alerts-ip-stack">
@@ -1010,12 +1072,14 @@ export default function Alerts() {
                 const a = grp.primary;
                 const count = grp.items.length;
                 const sev = severity(a.type);
-                const adv = getAdvice(a.type);
                 const isFresh = grp.items.some((item) => freshIds.has(item.id));
                 const isDeepLinked = grp.items.some((item) => highlightedId === item.id);
                 const st = local[a.id] ?? a.status ?? 'new';
+                const showStatusBadge = st !== 'new' || isStillRecentNew(st, a.time);
                 const tp = formatTimeParts(a.time);
                 const dest = `${a.dst || '-'}${a.dport && a.dport !== '-' ? ':' + a.dport : ''}`;
+                const friendly = plainName(a.type, a);
+                const showTech = friendly.toLowerCase() !== String(a.type || '').toLowerCase();
 
                 return (
                   <div
@@ -1038,9 +1102,11 @@ export default function Alerts() {
                         {count > 1 && (
                           <span className="alerts-group-badge mono">x{count}</span>
                         )}
-                        <span className={'status-pill ' + st}>
-                          <i /> {st}
-                        </span>
+                        {showStatusBadge && (
+                          <span className={'status-pill ' + st}>
+                            <i /> {st}
+                          </span>
+                        )}
                       </div>
                       <div className="mono" title={formatAbsoluteTime(a.time)} style={{ textAlign: 'right' }}>
                         <span className="alerts-time-main">{tp.date}</span>
@@ -1049,8 +1115,8 @@ export default function Alerts() {
                     </div>
 
                     <div style={{ marginTop: 4 }}>
-                      <strong className="alert-plain-title">{plainName(a.type, a)}</strong>
-                      <span className="alerts-attack-sub">{adv.what}</span>
+                      <strong className="alert-plain-title">{friendly}</strong>
+                      {showTech && <span className="alert-tech-sub">{a.type}</span>}
                     </div>
 
                     <div className="alerts-mcard-ips mono">
@@ -1109,24 +1175,19 @@ export default function Alerts() {
           status={local[activeModalGroup.primary.id] ?? activeModalGroup.primary.status ?? 'new'}
           activeBlock={activeMap.get(activeModalGroup.primary.src)}
           isViewer={isViewer}
+          protectionMode={protectionMode}
+          token={token}
           statusMsg={msg}
           onClose={closeDetails}
-          onBlock={(t) => setBlockTarget(t)}
+          onBlocked={(created, fallbackIp) => {
+            const ip = created?.ip || fallbackIp || '';
+            if (created) addOptimisticBlock(created);
+            if (ip) setBlockToastIp(ip);
+          }}
           onUnblock={(blk) => unblockIp(blk)}
           onMarkInvestigated={(id) => changeStatus(id, 'investigating')}
         />
       )}
-
-      {/* Confirm Block IP Dialog */}
-      <BlockIpModal
-        target={blockTarget}
-        onClose={() => setBlockTarget(null)}
-        onBlocked={(created) => {
-          const ip = created?.ip || blockTarget?.ip || '';
-          addOptimisticBlock(created);
-          if (ip) setBlockToastIp(ip);
-        }}
-      />
     </div>
   );
 }

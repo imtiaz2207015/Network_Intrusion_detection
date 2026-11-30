@@ -41,6 +41,13 @@
   flex: 1 1 240px;
   min-width: 200px;
 }
+@media (max-width: 768px) {
+  .as-search-wrap {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+  }
+}
 .as-search-icon {
   position: absolute;
   left: 12px;
@@ -509,5 +516,30 @@
     max-height: 90dvh;
     border-radius: 12px 12px 0 0;
     padding: 18px 16px max(18px, env(safe-area-inset-bottom));
+  }
+  .as-x {
+    width: 44px;
+    height: 44px;
+    top: 12px;
+    right: 12px;
+  }
+  .as-top {
+    padding-right: 48px;
+  }
+  .as-day-head {
+    min-height: 44px;
+    padding: 10px 14px;
+  }
+  .as-explain-btn {
+    min-height: 44px !important;
+    padding: 8px 14px;
+  }
+  .as-r-ip {
+    grid-column: 1 / -1;
+  }
+  .as-ip-src,
+  .as-ip-dst {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

@@ -1,24 +1,23 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import { api, sensorsApi, alertsApi } from '../api';
 import {
   humanAge,
   formatTimestamp,
-  formatTimeParts,
   formatAbsoluteTime,
   getTimeFormat24h,
   setTimeFormat24h,
 } from '../format';
 import {
-  plainName,
   getPollIntervalMs,
   setPollIntervalMs,
   getAlertSoundEnabled,
   setAlertSoundEnabled,
 } from '../utils';
 import { useTheme } from '../theme';
+import { UserAvatar } from '../ui';
 import {
   getPopupLevel,
   setPopupLevel,
@@ -101,17 +100,11 @@ function playSubtleChime() {
   }
 }
 
-function auditActionLabel(action) {
-  const a = String(action || '').toLowerCase();
-  if (a === 'blocked') return { text: 'Blocked', cls: 'blocked' };
-  if (a.startsWith('skipped')) return { text: 'Skipped', cls: 'skipped' };
-  return { text: action || 'Recorded', cls: 'skipped' };
-}
-
 export default function Settings() {
-  const { user, token } = useAuth();
+  const { user, token, updateUser } = useAuth();
   const { hash } = useLocation();
   const themeBtnRefs = useRef([]);
+  const avatarInputRef = useRef(null);
   const [theme, setTheme] = useTheme();
   const [activeTab, setActiveTab] = useState(() =>
     hash === '#my-sensor' ? 'sensor' : 'notifications'
@@ -119,6 +112,9 @@ export default function Settings() {
 
   // Account
   const [meInfo, setMeInfo] = useState(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarErr, setAvatarErr] = useState('');
+  const [avatarMsg, setAvatarMsg] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -141,15 +137,12 @@ export default function Settings() {
   const [testToastVisible, setTestToastVisible] = useState(false);
   const [copiedField, setCopiedField] = useState('');
 
-  // Protection & Auto-Block Audit Log
+  // Protection
   const [prot, setProt] = useState({ mode: 'auto' });
   const [protLoading, setProtLoading] = useState(true);
   const [protSaving, setProtSaving] = useState(false);
   const [protMsg, setProtMsg] = useState('');
   const [protErr, setProtErr] = useState('');
-  const [auditRows, setAuditRows] = useState([]);
-  const [auditLoading, setAuditLoading] = useState(false);
-  const [auditErr, setAuditErr] = useState('');
 
   // Preferences
   const [time24h, setTime24hState] = useState(getTimeFormat24h);
@@ -163,11 +156,75 @@ export default function Settings() {
 
   const username = meInfo?.username || user?.username || 'User';
   const email = meInfo?.email || user?.email || '';
-  const role = meInfo?.role || user?.role || 'viewer';
+  const avatarUrl = (meInfo?.avatar_url !== undefined ? meInfo?.avatar_url : user?.avatar_url) || '';
+  const mergedUser = { ...user, ...meInfo, username, email, avatar_url: avatarUrl };
   const rawMemberSince = meInfo?.created_at || user?.created_at || user?.member_since || '';
-  const memberSinceFormatted = rawMemberSince ? formatAbsoluteTime(rawMemberSince) : '—';
-  const initial = (username || '?')[0].toUpperCase();
+  const memberSinceDate = (() => {
+    if (!rawMemberSince) return '';
+    const d = new Date(String(rawMemberSince).trim().replace(' ', 'T'));
+    if (isNaN(d)) return String(rawMemberSince).slice(0, 10);
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  })();
   const originUrl = typeof window !== 'undefined' ? window.location.origin : 'https://your-server-address';
+
+  function handleAvatarFileSelect(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarErr('');
+    setAvatarMsg('');
+
+    const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowed.includes(String(file.type || '').toLowerCase())) {
+      setAvatarErr('Please choose a JPG, PNG, WebP, or GIF image.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setAvatarErr('Image is too large (maximum 2 MB).');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = String(reader.result || '');
+      setAvatarBusy(true);
+      try {
+        const res = await api('/avatar', {
+          method: 'PUT',
+          token,
+          body: { avatar: dataUrl },
+        });
+        const nextUrl = res.avatar_url || dataUrl;
+        setMeInfo((prev) => ({ ...(prev || {}), avatar_url: nextUrl }));
+        if (updateUser) updateUser({ avatar_url: nextUrl });
+        setAvatarMsg('Photo updated');
+        setTimeout(() => setAvatarMsg(''), 2500);
+      } catch (err) {
+        setAvatarErr(err.message || 'Could not upload photo.');
+      } finally {
+        setAvatarBusy(false);
+      }
+    };
+    reader.onerror = () => setAvatarErr('Could not read the selected image file.');
+    reader.readAsDataURL(file);
+  }
+
+  async function handleAvatarRemove() {
+    setAvatarBusy(true);
+    setAvatarErr('');
+    setAvatarMsg('');
+    try {
+      await api('/avatar', { method: 'DELETE', token });
+      setMeInfo((prev) => ({ ...(prev || {}), avatar_url: null }));
+      if (updateUser) updateUser({ avatar_url: null });
+      setAvatarMsg('Photo removed');
+      setTimeout(() => setAvatarMsg(''), 2500);
+    } catch (err) {
+      setAvatarErr(err.message || 'Could not remove photo.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (hash === '#my-sensor') {
@@ -233,25 +290,6 @@ export default function Settings() {
       });
     return () => { alive = false; };
   }, [token]);
-
-  const loadAudit = useCallback(async () => {
-    setAuditLoading(true);
-    setAuditErr('');
-    try {
-      const d = await alertsApi('/auto-block/audit', { token });
-      setAuditRows(Array.isArray(d?.audit) ? d.audit : []);
-    } catch (e) {
-      setAuditErr(e.message || 'Could not load auto-block history.');
-    } finally {
-      setAuditLoading(false);
-    }
-  }, [token]);
-
-  useEffect(() => {
-    if (activeTab === 'protection') {
-      loadAudit();
-    }
-  }, [activeTab, loadAudit]);
 
   function flashSaved(setter, timerRef, msg = 'Saved') {
     setter(msg);
@@ -514,9 +552,6 @@ export default function Settings() {
       <div className="st-page-header">
         <div>
           <h2>Settings</h2>
-          <p className="band-sub">
-            Manage alert notifications, automatic protection, sensor connection, and display preferences.
-          </p>
         </div>
       </div>
 
@@ -609,18 +644,18 @@ export default function Settings() {
           </div>
 
           <div className="card st-pref-row">
-            <div>
+            <div className="st-pref-info">
               <div className="st-appearance-label">Alert sound chime</div>
               <p className="st-appearance-sub">
                 Play a subtle sound when a live pop-up alert appears.
               </p>
             </div>
-            <div className="st-seg-inline" role="radiogroup" aria-label="Alert sound">
+            <div className="st-pref-seg" role="radiogroup" aria-label="Alert sound">
               <button
                 type="button"
                 role="radio"
                 aria-checked={soundEnabled}
-                className={'st-seg-btn' + (soundEnabled ? ' active' : '')}
+                className={'st-pref-seg-btn' + (soundEnabled ? ' active' : '')}
                 onClick={() => handleSoundToggle(true)}
               >
                 On
@@ -629,7 +664,7 @@ export default function Settings() {
                 type="button"
                 role="radio"
                 aria-checked={!soundEnabled}
-                className={'st-seg-btn' + (!soundEnabled ? ' active' : '')}
+                className={'st-pref-seg-btn' + (!soundEnabled ? ' active' : '')}
                 onClick={() => handleSoundToggle(false)}
               >
                 Off
@@ -720,60 +755,6 @@ export default function Settings() {
                 <p className="st-prot-manual-line">
                   Automatic blocking is paused. You can still block any suspicious IP manually from the Alerts page.
                 </p>
-              </div>
-            )}
-          </div>
-
-          {/* Auto-Block Activity Log (uses existing GET /api/alerts/auto-block/audit) */}
-          <div className="card st-audit-card">
-            <div className="st-audit-head">
-              <div>
-                <div className="st-appearance-label">Auto-Block Activity Log</div>
-                <p className="st-appearance-sub">Recent automatic protection decisions made by the system.</p>
-              </div>
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={loadAudit}
-                disabled={auditLoading}
-              >
-                {auditLoading ? 'Refreshing...' : 'Refresh'}
-              </button>
-            </div>
-
-            {auditErr && (
-              <div className="help-banner err" role="alert" style={{ margin: '12px 18px' }}>
-                <span>!</span>
-                <span>{auditErr}</span>
-              </div>
-            )}
-
-            {!auditLoading && auditRows.length === 0 ? (
-              <div className="st-audit-empty">
-                No automatic block decisions recorded yet.
-              </div>
-            ) : (
-              <div className="st-audit-list">
-                {auditRows.slice(0, 15).map((row) => {
-                  const badge = auditActionLabel(row.action);
-                  const tp = formatTimeParts(row.created_at);
-                  return (
-                    <div key={row.id} className="st-audit-row">
-                      <span className={'st-audit-badge ' + badge.cls}>{badge.text}</span>
-                      <div className="st-audit-main">
-                        <div className="st-audit-top">
-                          <span className="mono st-audit-ip">{row.ip || '—'}</span>
-                          <span className="st-audit-type">{plainName(row.attack_type)}</span>
-                        </div>
-                        {row.reason && <div className="st-audit-reason">{row.reason}</div>}
-                      </div>
-                      <div className="st-audit-time mono" title={formatAbsoluteTime(row.created_at)}>
-                        <span>{tp.date}</span>
-                        {tp.age && <small>{tp.age}</small>}
-                      </div>
-                    </div>
-                  );
-                })}
               </div>
             )}
           </div>
@@ -889,6 +870,18 @@ export default function Settings() {
               <pre className="mono st-fresh-key-pre">{psCmd}</pre>
             </div>
           </div>
+
+          <div className="card st-pref-row">
+            <div className="st-pref-info">
+              <div className="st-appearance-label">Detection engine</div>
+              <p className="st-appearance-sub">
+                Random Forest classifier (23 live flow features · 99.84% test accuracy) + Suricata &amp; rule signatures.
+              </p>
+            </div>
+            <Link to="/models" className="btn ghost sm" style={{ justifySelf: 'end' }}>
+              View ML benchmark →
+            </Link>
+          </div>
         </section>
       )}
 
@@ -903,14 +896,14 @@ export default function Settings() {
           </div>
 
           {/* Theme */}
-          <div className="card st-appearance-card">
-            <div className="st-appearance-text">
+          <div className="card st-pref-row">
+            <div className="st-pref-info">
               <div id="st-theme-heading" className="st-appearance-label">Theme</div>
               <p className="st-appearance-sub">Choose how SentinelIQ looks on this device.</p>
             </div>
 
             <div
-              className="st-theme-seg"
+              className="st-pref-seg"
               role="radiogroup"
               aria-labelledby="st-theme-heading"
             >
@@ -924,7 +917,7 @@ export default function Settings() {
                     role="radio"
                     aria-checked={selected}
                     tabIndex={selected ? 0 : -1}
-                    className={'st-theme-seg-btn' + (selected ? ' active' : '')}
+                    className={'st-pref-seg-btn' + (selected ? ' active' : '')}
                     onClick={() => setTheme(opt.value)}
                     onKeyDown={(e) => handleThemeKeyDown(e, idx)}
                   >
@@ -938,18 +931,18 @@ export default function Settings() {
 
           {/* Time Format */}
           <div className="card st-pref-row">
-            <div>
+            <div className="st-pref-info">
               <div className="st-appearance-label">Time format</div>
               <p className="st-appearance-sub">
                 Choose how timestamps appear across Alerts, Blocked IPs, and AI Assistant.
               </p>
             </div>
-            <div className="st-seg-inline" role="radiogroup" aria-label="Time format">
+            <div className="st-pref-seg" role="radiogroup" aria-label="Time format">
               <button
                 type="button"
                 role="radio"
                 aria-checked={!time24h}
-                className={'st-seg-btn' + (!time24h ? ' active' : '')}
+                className={'st-pref-seg-btn' + (!time24h ? ' active' : '')}
                 onClick={() => handleTimeFormatChange(false)}
               >
                 12-hour (06:51 PM)
@@ -958,7 +951,7 @@ export default function Settings() {
                 type="button"
                 role="radio"
                 aria-checked={time24h}
-                className={'st-seg-btn' + (time24h ? ' active' : '')}
+                className={'st-pref-seg-btn' + (time24h ? ' active' : '')}
                 onClick={() => handleTimeFormatChange(true)}
               >
                 24-hour (18:51)
@@ -968,20 +961,20 @@ export default function Settings() {
 
           {/* Live Refresh Speed */}
           <div className="card st-pref-row">
-            <div>
+            <div className="st-pref-info">
               <div className="st-appearance-label">Live refresh speed</div>
               <p className="st-appearance-sub">
                 How often Dashboard and Alerts automatically check for new threats.
               </p>
             </div>
-            <div className="st-seg-inline" role="radiogroup" aria-label="Live refresh speed">
+            <div className="st-pref-seg" role="radiogroup" aria-label="Live refresh speed">
               {POLL_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
                   role="radio"
                   aria-checked={pollMs === opt.value}
-                  className={'st-seg-btn' + (pollMs === opt.value ? ' active' : '')}
+                  className={'st-pref-seg-btn' + (pollMs === opt.value ? ' active' : '')}
                   onClick={() => handlePollChange(opt.value)}
                 >
                   {opt.label}
@@ -995,37 +988,71 @@ export default function Settings() {
       {/* TAB 5: Account */}
       {activeTab === 'account' && (
         <section className="st-sec" aria-label="Account settings">
-          <h3 className="st-sec-title">Account &amp; Security</h3>
+          <div className="st-sec-head-row">
+            <h3 className="st-sec-title">Account &amp; Security</h3>
+            {avatarMsg && (
+              <span className="badge mono st-saved-pill">✓ {avatarMsg}</span>
+            )}
+          </div>
 
           <div className="card st-profile-summary-card">
-            <div className="st-acc-left">
-              <div className="st-avatar">{initial}</div>
-              <div className="st-acc-summary">
-                <div className="st-acc-title-line">
-                  <span className="st-acc-name">{username}</span>
-                  <span className="st-role-badge">{role}</span>
+            <div className="st-acc-profile-top">
+              <div className="st-acc-left">
+                <UserAvatar
+                  user={mergedUser}
+                  className="st-avatar"
+                  onClick={() => !avatarBusy && avatarInputRef.current?.click()}
+                  title="Click to change profile photo"
+                />
+                <div className="st-acc-summary">
+                  <div className="st-acc-title-line">
+                    <span className="st-acc-name">{username}</span>
+                  </div>
+                  <div className="st-acc-sub">{email || 'Signed in to SentinelIQ'}</div>
+                  {memberSinceDate && (
+                    <div className="st-acc-joined">Joined {memberSinceDate}</div>
+                  )}
                 </div>
-                <div className="st-acc-sub">{email || 'Signed in to SentinelIQ'}</div>
+              </div>
+
+              <div className="st-avatar-right">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  style={{ display: 'none' }}
+                  onChange={handleAvatarFileSelect}
+                />
+                <div className="st-avatar-btns">
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    disabled={avatarBusy}
+                    onClick={() => avatarInputRef.current?.click()}
+                  >
+                    {avatarBusy ? 'Saving...' : avatarUrl ? 'Change photo' : 'Upload photo'}
+                  </button>
+                  {avatarUrl && (
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      disabled={avatarBusy}
+                      onClick={handleAvatarRemove}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <span className="st-avatar-hint">JPG, PNG, or WebP · Max 2 MB</span>
               </div>
             </div>
-            <div className="st-kv-grid">
-              <div className="st-kv-row">
-                <span className="st-kv-label">Username</span>
-                <span className="mono st-kv-val">{username}</span>
+
+            {avatarErr && (
+              <div className="help-banner err" role="alert">
+                <span>!</span>
+                <span>{avatarErr}</span>
               </div>
-              <div className="st-kv-row">
-                <span className="st-kv-label">Email</span>
-                <span className="mono st-kv-val">{email || '—'}</span>
-              </div>
-              <div className="st-kv-row">
-                <span className="st-kv-label">Role</span>
-                <span className="st-kv-val" style={{ textTransform: 'capitalize' }}>{role}</span>
-              </div>
-              <div className="st-kv-row">
-                <span className="st-kv-label">Member since</span>
-                <span className="mono st-kv-val">{memberSinceFormatted}</span>
-              </div>
-            </div>
+            )}
           </div>
 
           <div className="card st-pw-card">

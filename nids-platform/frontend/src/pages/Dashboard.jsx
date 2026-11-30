@@ -181,11 +181,6 @@ export default function Dashboard() {
       <div className="dash-page-head">
         <div>
           <h1>Overview</h1>
-          <p className="dash-page-sub">
-            {sensorOnline
-              ? 'Live network protection · Updated just now'
-              : 'Network protection overview'}
-          </p>
         </div>
       </div>
 
@@ -218,14 +213,14 @@ export default function Dashboard() {
                 ? `${lastHourUrgentCount} ${lastHourUrgentCount === 1 ? 'threat needs' : 'threats need'} attention`
                 : bannerMode === 'protected'
                   ? 'Your network is protected'
-                  : 'Sensor is offline'}
+                  : 'Start your sensor to begin monitoring'}
             </h2>
             <p className="status-banner-sub">
               {bannerMode === 'attention'
                 ? 'Detected in the last hour'
                 : bannerMode === 'protected'
                   ? lastThreatText
-                  : 'Start your sensor to resume protection'}
+                  : 'Connect your Raspberry Pi or local packet sensor to resume real-time traffic inspection'}
             </p>
           </div>
         </div>

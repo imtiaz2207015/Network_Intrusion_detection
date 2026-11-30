@@ -5,7 +5,7 @@ import { alertsApi } from './api';
 import { useAuth } from './AuthContext';
 import { formatTimeParts, formatAbsoluteTime } from './format';
 
-const LIVE_STATUSES = new Set(['active', 'unblock_requested']);
+const LIVE_STATUSES = new Set(['active', 'unblock_requested', 'pending_apply']);
 
 export const DURATION_OPTIONS = [
   { value: 60, label: '1 hour' },
@@ -16,6 +16,59 @@ export const DURATION_OPTIONS = [
 
 export function isCurrentlyBlocked(status) {
   return LIVE_STATUSES.has(status);
+}
+
+export function isPendingApply(row) {
+  return String(row?.status || '').toLowerCase() === 'pending_apply';
+}
+
+export function pendingBadgeLabel(row) {
+  const act = String(row?.pending_action || 'block').toLowerCase();
+  if (act === 'unblock') return 'Waiting for sensor (unblock)';
+  if (act === 'expire') return 'Waiting for sensor (expiry)';
+  return 'Waiting for sensor';
+}
+
+export function formatBlockActor(row, currentUsername = '') {
+  const src = String(row?.source || '').toLowerCase();
+  const blk = String(row?.blocked_by || '').trim();
+  const blkLow = blk.toLowerCase();
+  const res = String(row?.resolved_by || '').trim();
+  const resLow = res.toLowerCase();
+  const st = String(row?.status || '').toLowerCase();
+
+  // Policy-engine / system-expired / auto-blocked rows always attribute consistently to 'system'
+  if (
+    src === 'auto' ||
+    blkLow === 'auto' ||
+    blkLow === 'system' ||
+    st === 'expired' ||
+    resLow === 'system' ||
+    resLow === 'auto'
+  ) {
+    return 'system';
+  }
+  return currentUsername || res || blk || '—';
+}
+
+export function parseReasonDisplay(r) {
+  const raw = String(r?.reason || r?.attack_type || r?.type || '').trim();
+  if (!raw || raw.toLowerCase() === 'manual block') {
+    return {
+      title: r?.alert_id ? `Alert #${r.alert_id} response` : 'Direct IP block',
+      sub: '',
+      includesAlertId: Boolean(r?.alert_id),
+    };
+  }
+  const baseAttack = raw.replace(/\s*\(Alert\s*#\d+\)\s*$/i, '').split(/\s+x\d+\b/i)[0].trim();
+  const friendly = plainName(baseAttack);
+  const cleanedRaw = raw.replace(/\s*\(Alert\s*#\d+\)\s*$/i, '').trim();
+  const showSub = cleanedRaw && cleanedRaw.toLowerCase() !== friendly.toLowerCase();
+  return {
+    title: friendly,
+    sub: showSub ? cleanedRaw : '',
+    includesAlertId: false,
+  };
 }
 
 export function formatRemaining(sec, status) {
@@ -351,6 +404,14 @@ export function BlockIpModal({ target, onClose, onBlocked }) {
 
 export function BlockedIpChip({ blockRow }) {
   if (!blockRow) return null;
+  if (isPendingApply(blockRow)) {
+    return (
+      <span className="blk-active-chip pending mono" title="Queued for sensor — will be enforced when the Pi reconnects">
+        <span className="blk-chip-dot" aria-hidden="true" />
+        <span>{pendingBadgeLabel(blockRow)}</span>
+      </span>
+    );
+  }
   const label = formatRemaining(blockRow.liveSeconds, blockRow.status);
   return (
     <span className="blk-active-chip mono" title={`Blocked by ${blockRow.blocked_by || 'user'}`}>
@@ -410,18 +471,20 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
       )}
 
       {activeList.length === 0 ? (
-        <div className="blk-empty">
-          <div className="blk-empty-icon" aria-hidden="true">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 2L4 5.5v6c0 5.3 3.4 9.9 8 11.5 4.6-1.6 8-6.2 8-11.5v-6L12 2z" />
-              <polyline points="9 12 11 14 15 10" />
-            </svg>
+        historyList.length === 0 && (
+          <div className="blk-empty">
+            <div className="blk-empty-icon" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 2L4 5.5v6c0 5.3 3.4 9.9 8 11.5 4.6-1.6 8-6.2 8-11.5v-6L12 2z" />
+                <polyline points="9 12 11 14 15 10" />
+              </svg>
+            </div>
+            <div>
+              <strong>No IPs have been blocked yet</strong>
+              <p>You can block any suspicious device directly from the Alerts page.</p>
+            </div>
           </div>
-          <div>
-            <strong>No IPs are blocked</strong>
-            <p>You can block any suspicious device directly from the Alerts page.</p>
-          </div>
-        </div>
+        )
       ) : (
         <>
           {/* Desktop Table */}
@@ -433,7 +496,7 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
                   <th>Reason</th>
                   <th>Blocked</th>
                   <th>Time Left</th>
-                  {!isViewer && <th style={{ textAlign: 'right' }}>Action</th>}
+                  <th style={{ textAlign: 'right' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -441,23 +504,24 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
                   const leftStr = formatRemaining(r.liveSeconds, r.status);
                   const isExpired = leftStr === 'expired';
                   const tp = formatTimeParts(r.blocked_at);
-                  const rawReason = r.reason || r.attack_type || r.type || 'Manual block';
-                  const cleanTitle = plainName(rawReason.split(' (')[0].split(' x')[0]);
+                  const reason = parseReasonDisplay(r);
+                  const actor = formatBlockActor(r, user?.username);
                   return (
                     <tr key={r.id}>
                       <td className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                         {r.ip}
                       </td>
                       <td>
-                        <span className="alert-plain-title">{cleanTitle}</span>
-                        {r.alert_id && (
+                        <span className="alert-plain-title">{reason.title}</span>
+                        {reason.sub && <span className="alert-tech-sub">{reason.sub}</span>}
+                        {r.alert_id && !reason.includesAlertId && (
                           <Link to={`/alerts?alert=${r.alert_id}`} className="alert-tech-sub" style={{ color: 'var(--accent)' }}>
                             Alert #{r.alert_id} →
                           </Link>
                         )}
                       </td>
                       <td>
-                        <span style={{ display: 'block', fontSize: 13 }}>{r.blocked_by || '—'}</span>
+                        <span style={{ display: 'block', fontSize: 13 }}>Blocked by {actor}</span>
                         {r.blocked_at && (
                           <span className="alerts-time-age mono" title={formatAbsoluteTime(r.blocked_at)}>
                             {tp.date}{tp.age ? ` · ${tp.age}` : ''}
@@ -465,22 +529,27 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
                         )}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
-                        <span className={'blk-countdown mono' + (isExpired ? ' expired' : '')}>
-                          {leftStr}
-                        </span>
+                        {isPendingApply(r) ? (
+                          <span className="blk-countdown pending mono" title="Queued while sensor is offline — will apply automatically when sensor reconnects">
+                            {pendingBadgeLabel(r)}
+                          </span>
+                        ) : (
+                          <span className={'blk-countdown mono' + (isExpired ? ' expired' : '')}>
+                            {leftStr}
+                          </span>
+                        )}
                       </td>
-                      {!isViewer && (
-                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                          <button
-                            type="button"
-                            className="btn ghost sm blk-unblock-btn"
-                            onClick={() => unblockIp(r)}
-                            aria-label={`Unblock ${r.ip}`}
-                          >
-                            Unblock
-                          </button>
-                        </td>
-                      )}
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          className="btn ghost sm blk-unblock-btn"
+                          disabled={isPendingApply(r) && r.pending_action && r.pending_action !== 'block'}
+                          onClick={() => unblockIp(r)}
+                          aria-label={`Unblock ${r.ip}`}
+                        >
+                          {isPendingApply(r) && r.pending_action && r.pending_action !== 'block' ? 'Queued' : 'Unblock'}
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -494,38 +563,43 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
               const leftStr = formatRemaining(r.liveSeconds, r.status);
               const isExpired = leftStr === 'expired';
               const tp = formatTimeParts(r.blocked_at);
-              const rawReason = r.reason || r.attack_type || r.type || 'Manual block';
-              const cleanTitle = plainName(rawReason.split(' (')[0].split(' x')[0]);
+              const reason = parseReasonDisplay(r);
+              const actor = formatBlockActor(r, user?.username);
               return (
                 <div key={r.id} className="blk-mobile-card">
                   <div className="blk-mobile-top">
                     <span className="mono blk-mobile-ip">{r.ip}</span>
-                    <span className={'blk-countdown mono' + (isExpired ? ' expired' : '')}>
-                      {leftStr}
-                    </span>
+                    {isPendingApply(r) ? (
+                      <span className="blk-countdown pending mono">
+                        {pendingBadgeLabel(r)}
+                      </span>
+                    ) : (
+                      <span className={'blk-countdown mono' + (isExpired ? ' expired' : '')}>
+                        {leftStr}
+                      </span>
+                    )}
                   </div>
                   <div style={{ marginTop: 2 }}>
-                    <span className="alert-plain-title">{cleanTitle}</span>
+                    <span className="alert-plain-title">{reason.title}</span>
+                    {reason.sub && <span className="alert-tech-sub">{reason.sub}</span>}
                   </div>
                   <div className="blk-mobile-meta">
-                    <span>Blocked by <b>{r.blocked_by || '—'}</b></span>
+                    <span>Blocked by <b>{actor}</b></span>
                     {r.blocked_at && (
                       <span className="mono" title={formatAbsoluteTime(r.blocked_at)}>
                         {tp.date}{tp.age ? ` · ${tp.age}` : ''}
                       </span>
                     )}
                   </div>
-                  {!isViewer && (
-                    <button
-                      type="button"
-                      className="btn ghost sm blk-unblock-btn"
-                      style={{ width: '100%', marginTop: 6 }}
-                      onClick={() => unblockIp(r)}
-                      aria-label={`Unblock ${r.ip}`}
-                    >
-                      Unblock {r.ip}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="btn ghost sm blk-unblock-btn"
+                    style={{ width: '100%', marginTop: 6 }}
+                    onClick={() => unblockIp(r)}
+                    aria-label={`Unblock ${r.ip}`}
+                  >
+                    Unblock {r.ip}
+                  </button>
                 </div>
               );
             })}
@@ -533,30 +607,32 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
         </>
       )}
 
-      {/* Collapsible Recent History (unblocked / expired) */}
+      {/* Collapsible Recent History (auto-expanded when there are no active blocks) */}
       {historyList.length > 0 && (
-        <div className="blk-history-wrap">
-          <button
-            type="button"
-            className="blk-history-toggle"
-            aria-expanded={showHistory}
-            onClick={() => setShowHistory((v) => !v)}
-          >
-            <span>Recent history ({historyList.length})</span>
-            <span className={'faq-chev' + (showHistory ? ' open' : '')} aria-hidden="true">▾</span>
-          </button>
+        <div className="blk-history-wrap" style={activeList.length === 0 ? { marginTop: 0, borderTop: 'none', paddingTop: 0 } : undefined}>
+          {activeList.length > 0 && (
+            <button
+              type="button"
+              className="blk-history-toggle"
+              aria-expanded={showHistory}
+              onClick={() => setShowHistory((v) => !v)}
+            >
+              <span>Recent history ({historyList.length})</span>
+              <span className={'faq-chev' + (showHistory ? ' open' : '')} aria-hidden="true">▾</span>
+            </button>
+          )}
 
-          {showHistory && (
+          {(showHistory || activeList.length === 0) && (
             <div className="blk-history-list">
               {visibleHistory.map((h) => {
                 const tp = formatTimeParts(h.resolved_at || h.blocked_at);
+                const actor = formatBlockActor(h, user?.username);
                 return (
                   <div key={h.id} className="blk-history-row">
                     <span className="mono blk-history-ip">{h.ip}</span>
                     <span className="blk-history-badge mono">{h.status}</span>
                     <span className="blk-history-meta">
-                      blocked by {h.blocked_by || '—'}
-                      {h.resolved_by ? ` · ${h.status} by ${h.resolved_by}` : ''}
+                      Blocked by {actor}
                       {(h.resolved_at || h.blocked_at) ? (
                         <span className="mono" title={formatAbsoluteTime(h.resolved_at || h.blocked_at)}>
                           {' '}· {tp.date}{tp.age ? ` (${tp.age})` : ''}

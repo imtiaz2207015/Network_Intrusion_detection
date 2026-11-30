@@ -2,25 +2,26 @@ import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import { alertsApi } from '../api';
-import { severity } from '../utils';
-import { ThemeToggle } from '../ui';
+import { severity, plainName } from '../utils';
+import { ThemeToggle, SeverityBadge } from '../ui';
+import CyberBackdrop from '../CyberBackdrop';
 import metrics from '../modelMetrics.json';
 import '../landing.css';
 
 const DEMO_ALERTS = [
-  { id: 'd1', type: 'DoS/SYN Flood', src: '203.0.113.23', dst: '192.0.2.5', dport: '80', time: 'just now', detail: '412 SYN pkt/5s · Rule + RF Binary23' },
-  { id: 'd2', type: 'PortScan', src: '203.0.113.17', dst: '192.0.2.5', dport: '1-1024', time: '4s ago', detail: '38 distinct ports probed in 3.2s' },
-  { id: 'd3', type: 'BruteForce', src: '203.0.113.41', dst: '192.0.2.5', dport: '22', time: '11s ago', detail: '19 rapid SSH auth flows detected' },
-  { id: 'd4', type: 'UDP Flood', src: '203.0.113.88', dst: '192.0.2.5', dport: '53', time: '19s ago', detail: '1,240 UDP pkt/s volumetric spike' },
-  { id: 'd5', type: 'ICMP Flood', src: '203.0.113.62', dst: '192.0.2.5', dport: '-', time: '27s ago', detail: '680 ICMP echo requests/5s' },
+  { id: 'd1', type: 'DoS/SYN Flood', src: '203.0.113.23', dst: '192.0.2.5', dport: '80', time: 'just now' },
+  { id: 'd2', type: 'PortScan', src: '203.0.113.17', dst: '192.0.2.5', dport: '3306', time: '4s ago' },
+  { id: 'd3', type: 'BruteForce', src: '203.0.113.41', dst: '192.0.2.5', dport: '22', time: '11s ago' },
+  { id: 'd4', type: 'UDP Flood', src: '203.0.113.88', dst: '192.0.2.5', dport: '53', time: '19s ago' },
+  { id: 'd5', type: 'ICMP Flood', src: '203.0.113.62', dst: '192.0.2.5', dport: '-', time: '27s ago' },
 ];
 
 const PIPELINE = [
   {
     step: '01',
-    title: 'Raspberry Pi Sensor',
-    tag: 'Scapy Packet Capture',
-    desc: 'Sniffs live network interfaces in promiscuous mode, groups packets into bidirectional 5-tuple flows, and extracts 23 real-time statistical features.',
+    title: 'Real-Time Traffic Sensor',
+    tag: 'Live Flow Inspection',
+    desc: 'Continuously inspects inbound and outbound network traffic, groups packets into bidirectional flows, and extracts real-time behavioral telemetry.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <rect x="4" y="4" width="16" height="16" rx="3" />
@@ -31,9 +32,9 @@ const PIPELINE = [
   },
   {
     step: '02',
-    title: 'ML + Rule Engine',
-    tag: 'Random Forest + Signatures',
-    desc: 'Scores every flow concurrently with deterministic threshold rules and our CICIDS2017 Random Forest models (23-feature live binary + 11-class classifier).',
+    title: 'Hybrid Threat Detection',
+    tag: 'Signatures + ML Engine',
+    desc: 'Evaluates every connection concurrently against deterministic flood and reconnaissance rules alongside an automated machine learning classifier.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M12 2L2 7l10 5 10-5-10-5z" />
@@ -44,9 +45,9 @@ const PIPELINE = [
   },
   {
     step: '03',
-    title: 'Alert Service',
-    tag: 'Storage & Severity Triage',
-    desc: 'Persists detections with severity grading, tracks live sensor heartbeats, powers real-time analytics, and sends email and browser notifications for Critical alerts.',
+    title: 'Intrusion Alerts & Triage',
+    tag: 'AI Incident Assistant',
+    desc: 'Translates raw detections into plain-English alert summaries, severity rankings, and step-by-step remediation guidance.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
@@ -56,12 +57,13 @@ const PIPELINE = [
   },
   {
     step: '04',
-    title: 'AI Explanation',
-    tag: 'Claude + Built-in Playbooks',
-    desc: 'Translates raw network telemetry into plain-English incident summaries, risk verdicts, and step-by-step defensive mitigation checklists.',
+    title: 'Automated IP Blocking',
+    tag: 'Active Firewall Enforcement',
+    desc: 'Quarantines malicious source IPs automatically or with one click, complete with live expiration timers and offline-tolerant command queuing.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 3l1.9 5.8a2 2 0 001.3 1.3L21 12l-5.8 1.9a2 2 0 00-1.3 1.3L12 21l-1.9-5.8a2 2 0 00-1.3-1.3L3 12l5.8-1.9a2 2 0 001.3-1.3L12 3z" />
+        <path d="M12 2L4 5.5v6c0 5.3 3.4 9.9 8 11.5 4.6-1.6 8-6.2 8-11.5v-6L12 2z" />
+        <polyline points="9 12 11 14 15 10" />
       </svg>
     ),
   },
@@ -69,10 +71,10 @@ const PIPELINE = [
 
 const ATTACK_CARDS = [
   {
-    name: 'PortScan',
+    name: 'Port Scanning',
     sev: 'Medium',
-    rule: '≥ 10 distinct dports / window',
-    desc: 'Detects horizontal and vertical reconnaissance scans probing open TCP/UDP services before exploitation.',
+    rule: 'Reconnaissance & service discovery',
+    desc: 'Detects horizontal and vertical port sweeps probing open services before an attack.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="12" cy="12" r="9" />
@@ -84,8 +86,8 @@ const ATTACK_CARDS = [
   {
     name: 'DoS / SYN Flood',
     sev: 'Critical',
-    rule: '≥ 100 SYN packets / 5s',
-    desc: 'Spots half-open TCP handshake floods designed to exhaust server connection tables and starve legitimate clients.',
+    rule: 'Service availability protection',
+    desc: 'Spots high-volume connection floods designed to overwhelm servers and disrupt legitimate access.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
@@ -93,10 +95,10 @@ const ATTACK_CARDS = [
     ),
   },
   {
-    name: 'BruteForce',
+    name: 'Brute-Force Login',
     sev: 'High',
-    rule: 'Rapid auth attempts (:22, :21, :3389)',
-    desc: 'Catches automated credential-stuffing and dictionary bursts against SSH, FTP, RDP, and web login endpoints.',
+    rule: 'SSH, RDP, FTP & web login defense',
+    desc: 'Catches automated password-guessing and credential-stuffing bursts against login services.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <rect x="3" y="11" width="18" height="11" rx="2" />
@@ -108,8 +110,8 @@ const ATTACK_CARDS = [
   {
     name: 'UDP Flood',
     sev: 'High',
-    rule: 'Volumetric UDP packet rate spike',
-    desc: 'Identifies high-rate connectionless packet floods targeting DNS, VoIP, or random ephemeral ports to saturate bandwidth.',
+    rule: 'Bandwidth saturation defense',
+    desc: 'Identifies abnormal bursts of UDP traffic targeting DNS, media, or application ports.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M2 12h4l3-8 4 16 3-8h6" />
@@ -117,10 +119,10 @@ const ATTACK_CARDS = [
     ),
   },
   {
-    name: 'ICMP Flood',
+    name: 'ICMP Ping Flood',
     sev: 'High',
-    rule: 'Sustained ICMP Echo burst',
-    desc: 'Flags anomalous ping storms and ICMP echo floods aimed at overwhelming interface queues and control-plane CPU.',
+    rule: 'Network congestion protection',
+    desc: 'Flags sustained ping storms aimed at saturating network links and device responsiveness.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5M19.1 4.9C23 8.8 23 15.2 19.1 19.1" />
@@ -133,50 +135,50 @@ const ATTACK_CARDS = [
 const AI_SAMPLES = [
   {
     id: 402,
-    type: 'DoS/SYN Flood',
+    type: 'Flood of connection requests',
     sev: 'Critical',
     src: '10.0.0.23',
     dst: '10.0.0.5:80',
-    time: '19:42:18',
-    verdict: '[HIGH] Active TCP SYN flood targeting HTTP service on 10.0.0.5:80.',
-    what: 'Host 10.0.0.23 sent 412 TCP SYN packets without completing the 3-way handshake in under 5 seconds, attempting to exhaust the target TCP backlog queue.',
-    risk: 'Legitimate users may experience dropped connections or complete HTTP service unavailability if the half-open queue fills up.',
+    time: '19:42',
+    verdict: '[HIGH] Active connection flood targeting web service on 10.0.0.5:80.',
+    what: 'Device 10.0.0.23 sent a rapid flood of incomplete connection requests in under 5 seconds to overwhelm the web server.',
+    risk: 'Legitimate users may experience slow loading or temporary service interruption if the flood continues.',
     steps: [
-      'Enable TCP SYN cookies on 10.0.0.5 (sysctl -w net.ipv4.tcp_syncookies=1).',
-      'Rate-limit inbound SYN packets from 10.0.0.23 at the perimeter firewall.',
-      'Mark alert #402 as Investigating and monitor for distributed sources.',
+      'Block source IP 10.0.0.23 immediately from the Alerts or Blocked IPs page.',
+      'Enable connection rate-limiting on the target host (10.0.0.5).',
+      'Mark alert #402 as Investigating and monitor for repeated attempts.',
     ],
   },
   {
     id: 398,
-    type: 'PortScan',
+    type: 'Someone scanned your network',
     sev: 'Medium',
     src: '10.0.0.17',
-    dst: '10.0.0.5 (ports 1-1024)',
-    time: '19:40:05',
-    verdict: '[MEDIUM] Rapid reconnaissance sweep across 38 privileged TCP ports.',
-    what: 'Source 10.0.0.17 sequentially probed 38 distinct destination ports on 10.0.0.5 within 3.2 seconds to enumerate listening services.',
-    risk: 'Port scanning is typically the reconnaissance phase immediately preceding targeted brute-force or service exploitation.',
+    dst: '10.0.0.5',
+    time: '19:40',
+    verdict: '[MEDIUM] Rapid reconnaissance scan across 38 service ports.',
+    what: 'Device 10.0.0.17 probed 38 different ports on 10.0.0.5 within a few seconds to discover which services are open.',
+    risk: 'Port scanning is typically an early reconnaissance step before a targeted login or service attack.',
     steps: [
-      'Block or rate-limit 10.0.0.17 on internal segment firewall rules.',
-      'Verify that unused ports on 10.0.0.5 are closed or filtered.',
-      'Correlate 10.0.0.17 with subsequent SSH or web login attempts.',
+      'Block 10.0.0.17 if you do not recognize the device on your network.',
+      'Close unused ports and services on 10.0.0.5.',
+      'Watch for follow-up login attempts from the same IP address.',
     ],
   },
   {
     id: 391,
-    type: 'BruteForce',
+    type: 'Repeated login or connection attempts',
     sev: 'High',
     src: '10.0.0.41',
     dst: '10.0.0.5:22',
-    time: '19:37:51',
-    verdict: '[HIGH] Sustained SSH credential brute-force attack on port 22.',
-    what: 'Detected 19 rapid short-lived TCP sessions from 10.0.0.41 to 10.0.0.5:22 consistent with automated password guessing.',
-    risk: 'Weak or default credentials on the SSH daemon could grant unauthorized shell access to the host.',
+    time: '19:37',
+    verdict: '[HIGH] Sustained SSH password-guessing attack on port 22.',
+    what: 'Detected 19 rapid login attempts from 10.0.0.41 to 10.0.0.5:22 consistent with automated password guessing.',
+    risk: 'Weak or default passwords could allow unauthorized remote access to the device.',
     steps: [
-      'Temporarily quarantine source IP 10.0.0.41 via fail2ban or firewall drop rule.',
-      'Enforce SSH public-key authentication and disable password login.',
-      'Audit /var/log/auth.log on 10.0.0.5 for any successful login after 19:37.',
+      'Block source IP 10.0.0.41 to stop further login attempts immediately.',
+      'Require SSH key authentication or strong passwords on 10.0.0.5.',
+      'Check recent login history on 10.0.0.5 for any unrecognized access.',
     ],
   },
 ];
@@ -329,6 +331,8 @@ export default function Landing() {
 
   return (
     <div className="lp" id="top">
+      <CyberBackdrop />
+
       {/* 1. Sticky Glass Navbar */}
       <nav className="lp-nav">
         <Link to="/home" className="lp-logo">
@@ -344,16 +348,13 @@ export default function Landing() {
         <div className={'lp-links' + (menu ? ' open' : '')} onClick={() => setMenu(false)}>
           <a href="#features">Features</a>
           <a href="#how">How it works</a>
-          <a href="#models">Models</a>
-          <Link to="/login" className="lp-mob-only">Login</Link>
-          <Link to={token ? '/' : '/login'} className="lp-mob-only lp-mob-cta">Open dashboard →</Link>
+          <Link to="/login" className="lp-mob-only lp-mob-cta">Login</Link>
         </div>
 
         <div className="lp-right">
           <ThemeToggle />
-          <Link to="/login" className="lp-login-link">Login</Link>
-          <Link to={token ? '/' : '/login'} className="lp-btn primary sm lp-nav-cta">
-            Open dashboard
+          <Link to="/login" className="lp-btn primary sm lp-nav-cta">
+            Login
           </Link>
           <button className="lp-burger" onClick={() => setMenu(!menu)} aria-label="Toggle navigation menu" aria-expanded={menu}>
             {menu ? '✕' : '☰'}
@@ -362,17 +363,14 @@ export default function Landing() {
       </nav>
 
       {/* 2. Hero with Live Mini-Dashboard Preview */}
-      <header className="lp-hero">
+      <section className="lp-hero-band">
+        <header className="lp-hero">
         <div className="lp-hero-copy">
-          <div className="lp-eyebrow">
-            <span className="lp-pulse-dot" />
-            DEFENSIVE AI INTRUSION DETECTION · {metrics.dataset} + LIVE SENSOR
-          </div>
           <h1>
-            Spot Network Intrusions <em>As They Happen</em> — Explained by AI.
+            Detect and Block Network Threats <em>in Real Time</em> — Guided by AI.
           </h1>
           <p>
-            SentinelIQ combines a live Raspberry Pi packet sensor, deterministic flood/scan signatures, and a Random Forest classifier reaching {(bestAccModel.accuracy * 100).toFixed(2)}% accuracy on the {metrics.dataset} test set with instant plain-English incident triage.
+            SentinelIQ delivers continuous network traffic monitoring, prioritized intrusion alerts, plain-English AI incident analysis, and one-click IP blocking in a unified security operations platform.
           </p>
           <div className="lp-btns">
             <Link to={token ? '/' : '/login'} className="lp-btn primary">
@@ -383,9 +381,9 @@ export default function Landing() {
             </a>
           </div>
           <div className="lp-hero-tags mono">
-            <span>✓ {ATTACK_CARDS.length} Live Rule Detectors</span>
-            <span>✓ {multiModel.classes.length} ML Attack Classes</span>
-            <span>✓ Plain-English AI Explanations</span>
+            <span>✓ Real-Time Intrusion Alerts</span>
+            <span>✓ AI Incident Assistant</span>
+            <span>✓ Automated IP Blocking</span>
           </div>
         </div>
 
@@ -395,69 +393,70 @@ export default function Landing() {
             <div className="lp-prev-dots">
               <i /><i /><i />
             </div>
-            <div className="lp-prev-url mono">sentineliq.local/dashboard</div>
+            <div className="lp-prev-url mono">sentineliq.app/overview</div>
             <span className={'lp-prev-mode mono ' + (isRealLive ? 'live' : 'demo')}>
-              <b /> {isRealLive ? 'LIVE SENSOR STREAM' : 'DEMO SAMPLE PREVIEW'}
+              <b /> {isRealLive ? 'LIVE PROTECTION' : 'LIVE OVERVIEW'}
             </span>
           </div>
 
           <div className="lp-prev-body">
-            {/* Trust strip inside preview */}
+            {/* Status banner inside preview (matches Dashboard Overview status banner) */}
             <div className="lp-prev-trust">
               <div className="lp-prev-sensor">
                 <span className="lp-radar-ping" />
                 <div>
-                  <strong>{sensorOnline ? 'Raspberry Pi Sensor Online' : 'Sensor Standby'}</strong>
-                  <small className="mono">
+                  <strong>{sensorOnline ? 'Your network is protected' : 'Sensor standby'}</strong>
+                  <small>
                     {isRealLive && liveData.sensor?.host
-                      ? `${liveData.sensor.host} · ${liveData.sensor.packets || 0} pkts`
-                      : `eth0 · ${liveModel.n_features} live features · Scapy + RF`}
+                      ? `Live monitoring active · ${liveData.sensor.host}`
+                      : 'Real-time protection active'}
                   </small>
                 </div>
               </div>
-              <span className="lp-prev-chip mono">Poll: 5.0s</span>
+              <span className="lp-prev-chip">Protected</span>
             </div>
 
-            {/* Mini Stat Cards */}
+            {/* Mini Stat Cards (matches Dashboard Overview & Blocked IPs) */}
             <div className="lp-prev-kpis">
               <div className="lp-prev-kpi">
-                <small>ACTIVE DETECTIONS</small>
-                <b className="mono">{isRealLive ? liveData.stats.total : DEMO_ALERTS.length}</b>
-                <span>Rule + ML engine</span>
+                <small>TOTAL ALERTS</small>
+                <b className="mono">{isRealLive ? liveData.stats.total : 74}</b>
+                <span>Recorded detections</span>
               </div>
               <div className="lp-prev-kpi crit">
-                <small>CRITICAL / HIGH</small>
+                <small>CRITICAL ALERTS</small>
                 <b className="mono">
                   {isRealLive
-                    ? previewAlerts.filter((a) => severity(a.type) !== 'Medium').length
-                    : DEMO_ALERTS.filter((a) => severity(a.type) !== 'Medium').length}
+                    ? previewAlerts.filter((a) => severity(a.type) === 'Critical').length
+                    : 19}
                 </b>
-                <span>Immediate review</span>
+                <span>Priority review</span>
               </div>
               <div className="lp-prev-kpi">
-                <small>RF RECALL · {metrics.dataset} test set</small>
-                <b className="mono">{(bestRecallModel.recall * 100).toFixed(2)}%</b>
-                <span>{bestRecallModel.n_features}-feature model</span>
+                <small>BLOCKED IPS</small>
+                <b className="mono">3 active</b>
+                <span>Firewall enforced</span>
               </div>
             </div>
 
-            {/* Mini Live Alert Rows */}
+            {/* Mini Live Alert Rows (matches Intrusion Alerts & AI Assistant plain-English view) */}
             <div className="lp-prev-feed">
               <div className="lp-prev-feed-head">
-                <span>RECENT INTRUSION STREAM</span>
-                <span className="mono">SRC → DST</span>
+                <span>RECENT ALERTS</span>
+                <span className="mono">SOURCE → TARGET</span>
               </div>
               {previewAlerts.map((a, idx) => {
                 const sev = severity(a.type);
+                const friendly = plainName(a.type, a);
                 return (
                   <div
                     key={`${a.id}-${idx}`}
                     className={'lp-prev-row' + (idx === 0 ? ' flash' : '')}
                   >
-                    <span className={'lp-sev ' + sev.toLowerCase()}>{sev}</span>
+                    <SeverityBadge level={sev} />
                     <div className="lp-prev-main">
-                      <b>{a.type}</b>
-                      <small>{a.detail || 'Flagged by hybrid detector'}</small>
+                      <b>{friendly}</b>
+                      <small>{a.type}</small>
                     </div>
                     <div className="lp-prev-meta mono">
                       <span>{a.src} → {a.dst}{a.dport && a.dport !== '-' ? ':' + a.dport : ''}</span>
@@ -470,37 +469,37 @@ export default function Landing() {
           </div>
         </div>
       </header>
+      </section>
 
       {/* 3. Live Counter Strip (Scroll Count-Up) */}
       <section className="lp-counter-strip reveal" aria-label="Platform Metrics">
         <div className="lp-counter-item">
           <div className="lp-counter-val mono">
-            <ScrollCount value={totalAlertsCount} />
+            24/7
           </div>
           <div className="lp-counter-lbl">
-            {isRealLive ? 'Live Alerts Recorded' : 'CICIDS2017 Test Flows Verified'}
+            Continuous Network Traffic Monitoring
           </div>
         </div>
         <div className="lp-counter-item">
           <div className="lp-counter-val mono">
-            <ScrollCount value={5} suffix=" Rules + " />
-            <ScrollCount value={multiModel.classes.length} suffix=" ML" />
+            <ScrollCount value={5} suffix=" Core + ML" />
           </div>
-          <div className="lp-counter-lbl">Attack Types &amp; Signatures Covered</div>
+          <div className="lp-counter-lbl">Intrusion &amp; Anomaly Detection Categories</div>
         </div>
         <div className="lp-counter-item">
           <div className="lp-counter-val mono">
-            <ScrollCount value={benchModel.accuracy * 100} decimals={2} suffix="%" />
+            1-Click
           </div>
-          <div className="lp-counter-lbl">Benchmark Random Forest Accuracy</div>
+          <div className="lp-counter-lbl">Automated &amp; Manual IP Firewall Blocking</div>
         </div>
         <div className="lp-counter-item">
           <div className="lp-counter-val mono lp-status-online">
             <span className="lp-pulse-dot" />
-            {isRealLive ? (sensorOnline ? 'ONLINE' : 'STANDBY') : 'REAL-TIME'}
+            AI TRIAGE
           </div>
           <div className="lp-counter-lbl">
-            {isRealLive ? 'Live Sensor Heartbeat Status' : 'Sub-5s Packet-to-Alert Pipeline'}
+            Plain-English Explanations &amp; Guided Fixes
           </div>
         </div>
       </section>
@@ -508,10 +507,10 @@ export default function Landing() {
       {/* 4. "How It Works" Animated Sequential Pipeline */}
       <section className="lp-sec" id="how">
         <div className="lp-sec-head reveal">
-          <span className="lp-kicker mono">ARCHITECTURE PIPELINE</span>
-          <h2>How Sentinel<em className="lp-brand-iq">IQ</em> Works</h2>
+          <span className="lp-kicker mono">HOW IT WORKS</span>
+          <h2>How Sentinel<em className="lp-brand-iq">IQ</em> Protects Your Network</h2>
           <p className="sub">
-            Four sequential stages turn raw Ethernet frames into actionable, AI-explained security alerts.
+            From live traffic inspection to plain-English AI guidance and automated IP blocking.
           </p>
         </div>
 
@@ -627,81 +626,6 @@ export default function Landing() {
                 ))}
               </ol>
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 7. Model Accuracy Section (Single Summary Card for Highest-F1 Model from src/modelMetrics.json) */}
-      <section className="lp-sec" id="models">
-        <div className="lp-sec-head reveal">
-          <span className="lp-kicker mono">{metrics.dataset} · {metrics.split.toUpperCase()}</span>
-          <h2>Measured Machine Learning Performance</h2>
-          <p className="sub">
-            Evaluated on a held-out {metrics.dataset} test set (offline benchmark).
-          </p>
-        </div>
-
-        <div className="lp-models-single">
-          <div className="lp-model-card featured reveal">
-            <div className="lp-model-top">
-              <span className="lp-model-tag mono">OFFLINE BENCHMARK · {bestModel.n_features} features</span>
-              <span className="mono" style={{ color: 'var(--muted)', fontSize: 12 }}>
-                {bestModel.test_rows.toLocaleString()} test rows
-              </span>
-            </div>
-            <h3>{bestModel.title}</h3>
-            <p>{bestModel.description}</p>
-
-            <div className="lp-model-metrics">
-              <div>
-                <small>Accuracy</small>
-                <b className="mono">
-                  <ScrollCount value={bestModel.accuracy * 100} decimals={2} suffix="%" />
-                </b>
-              </div>
-              <div>
-                <small>Precision</small>
-                <b className="mono">
-                  <ScrollCount value={bestModel.precision * 100} decimals={2} suffix="%" />
-                </b>
-              </div>
-              <div>
-                <small>Recall</small>
-                <b className="mono">
-                  <ScrollCount value={bestModel.recall * 100} decimals={2} suffix="%" />
-                </b>
-              </div>
-              <div>
-                <small>F1 Score</small>
-                <b className="mono">
-                  <ScrollCount value={bestModel.f1 * 100} decimals={2} suffix="%" />
-                </b>
-              </div>
-            </div>
-
-            <p className="lp-model-live-note">
-              The live sensor runs a separate {liveModel.n_features}-feature model.
-            </p>
-
-            <div className="lp-model-bar-wrap">
-              <div className="lp-model-bar-head mono">
-                <span>F1 {(bestModel.f1 * 100).toFixed(2)} / 100</span>
-              </div>
-              <div
-                className="lp-model-bar"
-                role="progressbar"
-                aria-label="F1 score"
-                aria-valuenow={Number((bestModel.f1 * 100).toFixed(2))}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <div style={{ width: `${(bestModel.f1 * 100).toFixed(1)}%` }} />
-              </div>
-            </div>
-
-            <p className="lp-model-signin">
-              <Link to="/login">Sign in for the full comparison</Link>
-            </p>
           </div>
         </div>
       </section>

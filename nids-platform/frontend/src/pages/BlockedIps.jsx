@@ -1,31 +1,11 @@
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { useBlockedIps, formatRemaining } from '../BlockedIps';
+import { useBlockedIps, formatRemaining, parseReasonDisplay, formatBlockActor, isPendingApply, pendingBadgeLabel } from '../BlockedIps';
 import { formatTimeParts, formatAbsoluteTime } from '../format';
-import { plainName } from '../utils';
 import { useAuth } from '../AuthContext';
 import { Skeleton, ErrorBox, Empty } from '../ui';
 
 const HISTORY_PAGE_SIZE = 10;
-
-function parseReasonDisplay(r) {
-  const raw = String(r.reason || r.attack_type || r.type || '').trim();
-  if (!raw) {
-    return {
-      title: 'Manual block',
-      sub: '',
-    };
-  }
-  // Extract leading attack token from patterns like "PortScan (Alert #14)" or "BruteForce x3 in 10 min (repeat offender, 24 h)"
-  const baseAttack = raw.replace(/\s*\(Alert\s*#\d+\)\s*$/i, '').split(/\s+x\d+\b/i)[0].trim();
-  const friendly = plainName(baseAttack);
-  const cleanedRaw = raw.replace(/\s*\(Alert\s*#\d+\)\s*$/i, '').trim();
-  const showSub = cleanedRaw && cleanedRaw.toLowerCase() !== friendly.toLowerCase();
-  return {
-    title: friendly,
-    sub: showSub ? cleanedRaw : '',
-  };
-}
 
 function sourceOf(r) {
   const s = String(r.source || (r.blocked_by === 'auto' ? 'auto' : 'manual')).toLowerCase();
@@ -85,9 +65,6 @@ export default function BlockedIps() {
     <div className="blk-page" style={{ display: 'grid', gap: 18 }}>
       <div>
         <h2>Blocked IPs</h2>
-        <p className="band-sub">
-          Devices currently blocked from your network and past block history.
-        </p>
       </div>
 
       {error && <ErrorBox message={error} />}
@@ -109,152 +86,170 @@ export default function BlockedIps() {
         </div>
       )}
 
-      {/* Active Blocks */}
-      <section className="card blk-section-card" aria-labelledby="active-blocks-heading">
-        <div className="band-head">
-          <div>
-            <h3 id="active-blocks-heading">Active blocks</h3>
-            <p className="band-sub">
-              IP addresses currently blocked, with live expiration timers.
-            </p>
-          </div>
-          <span className="badge mono">{activeList.length} active</span>
-        </div>
-
-        {loading ? (
-          <div style={{ display: 'grid', gap: 10 }}>
-            {[0, 1, 2].map((i) => <Skeleton key={i} h={46} r={8} />)}
-          </div>
-        ) : activeList.length === 0 ? (
-          <div className="blk-empty">
-            <div className="blk-empty-icon" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 2L4 5.5v6c0 5.3 3.4 9.9 8 11.5 4.6-1.6 8-6.2 8-11.5v-6L12 2z" />
-                <polyline points="9 12 11 14 15 10" />
-              </svg>
-            </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <p style={{ margin: 0, color: 'var(--text)', fontWeight: 500 }}>
-                No IPs are blocked. You can block a suspicious device from any alert on the Alerts page.
+      {/* Active Blocks (shown when there are active blocks, or as the single onboarding empty state when no blocks exist at all) */}
+      {(loading || activeList.length > 0 || sortedHistory.length === 0) && (
+        <section className="card blk-section-card" aria-labelledby="active-blocks-heading">
+          <div className="band-head">
+            <div>
+              <h3 id="active-blocks-heading">Active blocks</h3>
+              <p className="band-sub">
+                IP addresses currently blocked, with live expiration timers.
               </p>
             </div>
-            <Link to="/alerts" className="btn sm" style={{ whiteSpace: 'nowrap' }}>
-              Go to Alerts
-            </Link>
+            <span className="badge mono">{activeList.length} active</span>
           </div>
-        ) : (
-          <>
-            {/* Desktop Table (clean 5 columns) */}
-            <div className="table-scroll-wrap blk-desktop-table">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>IP Address</th>
-                    <th>Reason</th>
-                    <th>Blocked</th>
-                    <th>Time Left</th>
-                    {!isViewer && <th style={{ textAlign: 'right' }}>Action</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {activeList.map((r) => {
-                    const leftStr = formatRemaining(r.liveSeconds, r.status);
-                    const isExpired = leftStr === 'expired';
-                    const srcMode = sourceOf(r);
-                    const reason = parseReasonDisplay(r);
-                    const tp = formatTimeParts(r.blocked_at);
-                    return (
-                      <tr key={r.id}>
-                        <td style={{ whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span className="mono" style={{ fontWeight: 600 }}>{r.ip}</span>
-                            <span className={'blk-source-badge mono ' + srcMode}>
-                              {srcMode === 'auto' ? 'Auto' : 'Manual'}
-                            </span>
-                          </div>
-                        </td>
-                        <td>
-                          <span className="alert-plain-title">{reason.title}</span>
-                          <div className="alerts-type-subline">
-                            {reason.sub && <span className="alert-tech-sub">{reason.sub}</span>}
-                            {r.alert_id && (
-                              <Link to={`/alerts?alert=${r.alert_id}`} className="blk-alert-link mono" style={{ fontSize: 12 }}>
-                                Alert #{r.alert_id} →
+
+          {loading ? (
+            <div style={{ display: 'grid', gap: 10 }}>
+              {[0, 1, 2].map((i) => <Skeleton key={i} h={46} r={8} />)}
+            </div>
+          ) : activeList.length === 0 ? (
+            <div className="blk-empty">
+              <div className="blk-empty-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 2L4 5.5v6c0 5.3 3.4 9.9 8 11.5 4.6-1.6 8-6.2 8-11.5v-6L12 2z" />
+                  <polyline points="9 12 11 14 15 10" />
+                </svg>
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <p style={{ margin: 0, color: 'var(--text)', fontWeight: 500 }}>
+                  No IPs have been blocked yet. You can block a suspicious device from any alert on the Alerts page.
+                </p>
+              </div>
+              <Link to="/alerts" className="btn sm" style={{ whiteSpace: 'nowrap' }}>
+                Go to Alerts
+              </Link>
+            </div>
+          ) : (
+            <>
+              {/* Desktop Table (clean 5 columns) */}
+              <div className="table-scroll-wrap blk-desktop-table">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>IP Address</th>
+                      <th>Reason</th>
+                      <th>Blocked</th>
+                      <th>Time Left</th>
+                      <th style={{ textAlign: 'right' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeList.map((r) => {
+                      const leftStr = formatRemaining(r.liveSeconds, r.status);
+                      const isExpired = leftStr === 'expired';
+                      const reason = parseReasonDisplay(r);
+                      const tp = formatTimeParts(r.blocked_at);
+                      const actor = formatBlockActor(r, user?.username);
+                      return (
+                        <tr key={r.id}>
+                          <td className="mono" style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>
+                            {r.ip}
+                          </td>
+                          <td>
+                            {r.alert_id && reason.includesAlertId ? (
+                              <Link to={`/alerts?alert=${r.alert_id}`} className="alert-plain-title blk-alert-link">
+                                {reason.title} →
                               </Link>
+                            ) : (
+                              <span className="alert-plain-title">{reason.title}</span>
                             )}
-                          </div>
-                        </td>
-                        <td style={{ whiteSpace: 'nowrap' }}>
-                          <span style={{ display: 'block', fontSize: 13 }}>{r.blocked_by || '—'}</span>
-                          {r.blocked_at && (
-                            <span className="alerts-time-age mono" title={formatAbsoluteTime(r.blocked_at)}>
-                              {tp.date}{tp.age ? ` · ${tp.age}` : ''}
-                            </span>
-                          )}
-                        </td>
-                        <td style={{ whiteSpace: 'nowrap' }}>
-                          <span className={'blk-countdown mono' + (isExpired ? ' expired' : '')}>
-                            {leftStr}
-                          </span>
-                        </td>
-                        {!isViewer && (
+                            {(reason.sub || (r.alert_id && !reason.includesAlertId)) && (
+                              <div className="alerts-type-subline">
+                                {reason.sub && <span className="alert-tech-sub">{reason.sub}</span>}
+                                {r.alert_id && !reason.includesAlertId && (
+                                  <Link to={`/alerts?alert=${r.alert_id}`} className="blk-alert-link mono" style={{ fontSize: 12 }}>
+                                    Alert #{r.alert_id} →
+                                  </Link>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <span style={{ display: 'block', fontSize: 13 }}>Blocked by {actor}</span>
+                            {r.blocked_at && (
+                              <span className="alerts-time-age mono" title={formatAbsoluteTime(r.blocked_at)}>
+                                {tp.date}{tp.age ? ` · ${tp.age}` : ''}
+                              </span>
+                            )}
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            {isPendingApply(r) ? (
+                              <span
+                                className="blk-countdown pending mono"
+                                title="Queued while sensor is offline — will apply automatically when sensor reconnects"
+                              >
+                                {pendingBadgeLabel(r)}
+                              </span>
+                            ) : (
+                              <span className={'blk-countdown mono' + (isExpired ? ' expired' : '')}>
+                                {leftStr}
+                              </span>
+                            )}
+                          </td>
                           <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                             <button
                               type="button"
                               className="btn ghost sm blk-unblock-btn"
+                              disabled={isPendingApply(r) && r.pending_action && r.pending_action !== 'block'}
                               onClick={() => unblockIp(r)}
                               aria-label={`Unblock ${r.ip}`}
                             >
-                              Unblock
+                              {isPendingApply(r) && r.pending_action && r.pending_action !== 'block' ? 'Queued' : 'Unblock'}
                             </button>
                           </td>
-                        )}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
-            {/* Mobile Stacked Cards */}
-            <div className="blk-mobile-cards">
-              {activeList.map((r) => {
-                const leftStr = formatRemaining(r.liveSeconds, r.status);
-                const isExpired = leftStr === 'expired';
-                const srcMode = sourceOf(r);
-                const reason = parseReasonDisplay(r);
-                const tp = formatTimeParts(r.blocked_at);
-                return (
-                  <div key={r.id} className="blk-mobile-card">
-                    <div className="blk-mobile-top">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {/* Mobile Stacked Cards */}
+              <div className="blk-mobile-cards">
+                {activeList.map((r) => {
+                  const leftStr = formatRemaining(r.liveSeconds, r.status);
+                  const isExpired = leftStr === 'expired';
+                  const reason = parseReasonDisplay(r);
+                  const tp = formatTimeParts(r.blocked_at);
+                  const actor = formatBlockActor(r, user?.username);
+                  return (
+                    <div key={r.id} className="blk-mobile-card">
+                      <div className="blk-mobile-top">
                         <span className="mono blk-mobile-ip">{r.ip}</span>
-                        <span className={'blk-source-badge mono ' + srcMode}>
-                          {srcMode === 'auto' ? 'Auto' : 'Manual'}
-                        </span>
+                        {isPendingApply(r) ? (
+                          <span className="blk-countdown pending mono">
+                            {pendingBadgeLabel(r)}
+                          </span>
+                        ) : (
+                          <span className={'blk-countdown mono' + (isExpired ? ' expired' : '')}>
+                            {leftStr}
+                          </span>
+                        )}
                       </div>
-                      <span className={'blk-countdown mono' + (isExpired ? ' expired' : '')}>
-                        {leftStr}
-                      </span>
-                    </div>
-                    <div style={{ marginTop: 2 }}>
-                      <span className="alert-plain-title">{reason.title}</span>
-                      {reason.sub && <span className="alert-tech-sub">{reason.sub}</span>}
-                    </div>
-                    <div className="blk-mobile-meta">
-                      <span>Blocked by <b>{r.blocked_by || '—'}</b></span>
-                      {r.alert_id && (
-                        <Link to={`/alerts?alert=${r.alert_id}`} className="mono blk-alert-link">
-                          Alert #{r.alert_id} →
-                        </Link>
+                      <div style={{ marginTop: 2 }}>
+                        {r.alert_id && reason.includesAlertId ? (
+                          <Link to={`/alerts?alert=${r.alert_id}`} className="alert-plain-title blk-alert-link">
+                            {reason.title} →
+                          </Link>
+                        ) : (
+                          <span className="alert-plain-title">{reason.title}</span>
+                        )}
+                        {reason.sub && <span className="alert-tech-sub">{reason.sub}</span>}
+                      </div>
+                      <div className="blk-mobile-meta">
+                        <span>Blocked by <b>{actor}</b></span>
+                        {r.alert_id && !reason.includesAlertId && (
+                          <Link to={`/alerts?alert=${r.alert_id}`} className="mono blk-alert-link">
+                            Alert #{r.alert_id} →
+                          </Link>
+                        )}
+                      </div>
+                      {r.blocked_at && (
+                        <div className="blk-mobile-meta mono" title={formatAbsoluteTime(r.blocked_at)}>
+                          <span>{tp.date}{tp.age ? ` · ${tp.age}` : ''}</span>
+                        </div>
                       )}
-                    </div>
-                    {r.blocked_at && (
-                      <div className="blk-mobile-meta mono" title={formatAbsoluteTime(r.blocked_at)}>
-                        <span>{tp.date}{tp.age ? ` · ${tp.age}` : ''}</span>
-                      </div>
-                    )}
-                    {!isViewer && (
                       <button
                         type="button"
                         className="btn ghost sm blk-unblock-btn"
@@ -264,16 +259,17 @@ export default function BlockedIps() {
                       >
                         Unblock
                       </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-      </section>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </section>
+      )}
 
-      {/* History Section */}
+      {/* History Section (hidden when both active and history are completely empty so we don't show two empty states) */}
+      {(loading || sortedHistory.length > 0) && (
       <section className="card blk-section-card" aria-labelledby="history-blocks-heading">
         <div className="band-head">
           <div>
@@ -332,42 +328,40 @@ export default function BlockedIps() {
                   {visibleHistory.map((h) => {
                     const stamp = h.resolved_at || h.blocked_at;
                     const st = String(h.status || 'expired').toLowerCase();
-                    const srcMode = sourceOf(h);
                     const reason = parseReasonDisplay(h);
                     const tp = formatTimeParts(stamp);
+                    const actor = formatBlockActor(h, user?.username);
                     return (
                       <tr key={h.id}>
-                        <td style={{ whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span className="mono" style={{ fontWeight: 600 }}>{h.ip}</span>
-                            <span className={'blk-source-badge mono ' + srcMode}>
-                              {srcMode === 'auto' ? 'Auto' : 'Manual'}
-                            </span>
-                          </div>
+                        <td className="mono" style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>
+                          {h.ip}
                         </td>
                         <td>
-                          <span className="alert-plain-title">{reason.title}</span>
-                          <div className="alerts-type-subline">
-                            {reason.sub && <span className="alert-tech-sub">{reason.sub}</span>}
-                            {h.alert_id && (
-                              <Link to={`/alerts?alert=${h.alert_id}`} className="blk-alert-link mono" style={{ fontSize: 12 }}>
-                                Alert #{h.alert_id} →
-                              </Link>
-                            )}
-                          </div>
+                          {h.alert_id && reason.includesAlertId ? (
+                            <Link to={`/alerts?alert=${h.alert_id}`} className="alert-plain-title blk-alert-link">
+                              {reason.title} →
+                            </Link>
+                          ) : (
+                            <span className="alert-plain-title">{reason.title}</span>
+                          )}
+                          {(reason.sub || (h.alert_id && !reason.includesAlertId)) && (
+                            <div className="alerts-type-subline">
+                              {reason.sub && <span className="alert-tech-sub">{reason.sub}</span>}
+                              {h.alert_id && !reason.includesAlertId && (
+                                <Link to={`/alerts?alert=${h.alert_id}`} className="blk-alert-link mono" style={{ fontSize: 12 }}>
+                                  Alert #{h.alert_id} →
+                                </Link>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td style={{ whiteSpace: 'nowrap' }}>
                           <span className={'blk-history-badge mono ' + st}>{st}</span>
                         </td>
                         <td>
                           <span style={{ display: 'block', fontSize: 13 }}>
-                            Blocked by {h.blocked_by || '—'}
+                            Blocked by {actor}
                           </span>
-                          {h.resolved_by && (
-                            <span className="alert-tech-sub">
-                              {st} by {h.resolved_by}
-                            </span>
-                          )}
                         </td>
                         <td className="mono alerts-time-cell" title={formatAbsoluteTime(stamp)}>
                           <span className="alerts-time-main">{tp.date}</span>
@@ -385,30 +379,30 @@ export default function BlockedIps() {
               {visibleHistory.map((h) => {
                 const stamp = h.resolved_at || h.blocked_at;
                 const st = String(h.status || 'expired').toLowerCase();
-                const srcMode = sourceOf(h);
                 const reason = parseReasonDisplay(h);
                 const tp = formatTimeParts(stamp);
+                const actor = formatBlockActor(h, user?.username);
                 return (
                   <div key={h.id} className="blk-mobile-card">
                     <div className="blk-mobile-top">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <span className="mono blk-mobile-ip">{h.ip}</span>
-                        <span className={'blk-source-badge mono ' + srcMode}>
-                          {srcMode === 'auto' ? 'Auto' : 'Manual'}
-                        </span>
-                      </div>
+                      <span className="mono blk-mobile-ip">{h.ip}</span>
                       <span className={'blk-history-badge mono ' + st}>{st}</span>
                     </div>
                     <div style={{ marginTop: 2 }}>
-                      <span className="alert-plain-title">{reason.title}</span>
+                      {h.alert_id && reason.includesAlertId ? (
+                        <Link to={`/alerts?alert=${h.alert_id}`} className="alert-plain-title blk-alert-link">
+                          {reason.title} →
+                        </Link>
+                      ) : (
+                        <span className="alert-plain-title">{reason.title}</span>
+                      )}
                       {reason.sub && <span className="alert-tech-sub">{reason.sub}</span>}
                     </div>
                     <div className="blk-mobile-meta">
                       <span>
-                        Blocked by <b>{h.blocked_by || '—'}</b>
-                        {h.resolved_by ? ` · ${st} by ${h.resolved_by}` : ''}
+                        Blocked by <b>{actor}</b>
                       </span>
-                      {h.alert_id && (
+                      {h.alert_id && !reason.includesAlertId && (
                         <Link to={`/alerts?alert=${h.alert_id}`} className="mono blk-alert-link">
                           Alert #{h.alert_id} →
                         </Link>
@@ -438,6 +432,7 @@ export default function BlockedIps() {
           </>
         )}
       </section>
+      )}
     </div>
   );
 }

@@ -22,6 +22,22 @@ export const api = (path, opts) => request('/api/auth', path, opts);
 export const alertsApi = (path, opts) => request('/api/alerts', path, opts);
 export const sensorsApi = (path, opts) => request('/api/sensors', path, opts);
 
+export const DEFAULT_BLOCK_MINUTES = 60;
+
+export function blockIp(token, { ip, alertId = null, minutes = DEFAULT_BLOCK_MINUTES, reason } = {}) {
+  const body = {
+    ip,
+    alert_id: alertId,
+    minutes: Number(minutes),
+  };
+  if (reason) body.reason = reason;
+  return alertsApi('/block-ip', { method: 'POST', token, body });
+}
+
+export function unblockIpRequest(token, blockId) {
+  return alertsApi(`/blocked-ips/${blockId}/unblock`, { method: 'POST', token });
+}
+
 export async function downloadReport(token, hours = 24) {
   const res = await fetch(`/api/analytics/report.pdf?hours=${hours}`, {
     headers: { Authorization: `Bearer ${token}` },

@@ -5,11 +5,11 @@ import { analyticsApi, downloadReport } from '../api';
 import { CountUp, Skeleton, ErrorBox, Empty, SeverityBadge } from '../ui';
 
 const RANGES = [
-  [1, 'Last hour'],
-  [6, 'Last 6 hours'],
-  [24, 'Last 24 hours'],
-  [168, 'Last 7 days'],
-  [720, 'Last 30 days'],
+  [1, 'Last hour', '1h'],
+  [6, 'Last 6 hours', '6h'],
+  [24, 'Last 24 hours', '24h'],
+  [168, 'Last 7 days', '7d'],
+  [720, 'Last 30 days', '30d'],
 ];
 
 function useSummary(hours) {
@@ -35,10 +35,39 @@ function useSummary(hours) {
   return { data, error };
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 function tlLabel(key, bucket) {
+  if (!key) return '';
   if (bucket === 'minute') return key.slice(11);
   if (bucket === 'hour') return key.slice(11) + ':00';
+  const parts = key.slice(5).split('-');
+  if (parts.length === 2) {
+    const m = parseInt(parts[0], 10);
+    const d = parseInt(parts[1], 10);
+    if (!isNaN(m) && !isNaN(d) && MONTHS[m - 1]) {
+      return `${MONTHS[m - 1]} ${d}`;
+    }
+  }
   return key.slice(5);
+}
+
+function tlFullLabel(key, bucket) {
+  if (!key) return '';
+  if (bucket === 'minute' || bucket === 'hour') {
+    const datePart = key.slice(0, 10);
+    const timePart = bucket === 'hour' ? key.slice(11) + ':00' : key.slice(11);
+    const parts = datePart.slice(5).split('-');
+    if (parts.length === 2) {
+      const m = parseInt(parts[0], 10);
+      const d = parseInt(parts[1], 10);
+      if (!isNaN(m) && !isNaN(d) && MONTHS[m - 1]) {
+        return `${MONTHS[m - 1]} ${d}, ${timePart}`;
+      }
+    }
+    return `${datePart} ${timePart}`;
+  }
+  return tlLabel(key, bucket);
 }
 
 function Donut({ data }) {
@@ -79,29 +108,32 @@ function Donut({ data }) {
   );
 }
 
-function BarList({ rows, color = 'var(--accent)', prefix = '' }) {
-  const max = Math.max(1, ...rows.map(([, n]) => n));
+function BarList({ rows, prefix = '', suffixFn = null }) {
   const sum = rows.reduce((s, [, n]) => s + n, 0) || 1;
   if (!rows.length) {
     return <Empty title="No data in this window" note="Select a wider time range above." />;
   }
   return (
-    <div className="an-barlist">
-      {rows.map(([name, n]) => {
+    <div className="an-table-list">
+      {rows.map(([name, n], idx) => {
         const pct = Math.round((n / sum) * 100);
+        const sub = suffixFn ? suffixFn(name) : '';
         return (
-          <div key={name} className="an-bar-item">
-            <div className="an-bar-top">
+          <div key={name} className="an-table-row">
+            <span className="an-row-rank mono">{idx + 1}</span>
+            <div className="an-row-label">
               <span className="mono an-bar-name">{prefix}{name}</span>
-              <span className="mono an-bar-count">
-                <b>{n.toLocaleString()}</b> <small>({pct}%)</small>
-              </span>
+              {sub && <span className="an-row-sub">{sub}</span>}
             </div>
-            <div className="an-bar-track">
+            <div className="an-row-meter" aria-hidden="true">
               <div
-                className="an-bar-fill"
-                style={{ width: `${(n / max) * 100}%`, background: color }}
+                className="an-row-meter-fill"
+                style={{ width: `${Math.max(4, pct)}%` }}
               />
+            </div>
+            <div className="an-row-metrics mono">
+              <b className="an-row-val">{n.toLocaleString()}</b>
+              <span className="an-row-pct">{pct}%</span>
             </div>
           </div>
         );
@@ -109,6 +141,22 @@ function BarList({ rows, color = 'var(--accent)', prefix = '' }) {
     </div>
   );
 }
+
+const PORT_SERVICES = {
+  '21': 'FTP',
+  '22': 'SSH',
+  '23': 'Telnet',
+  '25': 'SMTP',
+  '53': 'DNS',
+  '80': 'HTTP Web',
+  '443': 'HTTPS Web',
+  '445': 'SMB',
+  '3306': 'MySQL DB',
+  '3389': 'RDP',
+  '5432': 'PostgreSQL',
+  '8080': 'HTTP Alt',
+  '8088': 'Gateway HTTP',
+};
 
 export default function Analytics() {
   const { token } = useAuth();
@@ -138,20 +186,19 @@ export default function Analytics() {
     <div className="an-header">
       <div>
         <h2>Security Analytics</h2>
-        <p className="band-sub">
-          Historical traffic volume, severity distribution, top offending sources, and targeted service ports.
-        </p>
       </div>
       <div className="an-controls">
         <div className="an-range-pills" role="group" aria-label="Time range">
-          {RANGES.map(([h, l]) => (
+          {RANGES.map(([h, l, shortLabel]) => (
             <button
               key={h}
               type="button"
               className={'an-pill' + (hours === h ? ' active' : '')}
               onClick={() => pickRange(h)}
+              aria-label={l}
             >
-              {l}
+              <span className="an-range-full">{l}</span>
+              <span className="an-range-short">{shortLabel}</span>
             </button>
           ))}
         </div>
@@ -190,15 +237,31 @@ export default function Analytics() {
   types.forEach(([t, n]) => { const s = severity(t); sevMap[s] = (sevMap[s] || 0) + n; });
   const sevData = Object.entries(sevMap).map(([label, n]) => ({ label, n, color: sevColor[label] }));
 
-  const bars = data.timeline.map((b) => ({ label: tlLabel(b.hour, data.bucket), n: b.count }));
+  const bars = data.timeline.map((b) => ({
+    raw: b.hour,
+    label: tlLabel(b.hour, data.bucket),
+    fullLabel: tlFullLabel(b.hour, data.bucket),
+    n: b.count,
+  }));
   const maxBar = Math.max(1, ...bars.map((b) => b.n));
-  const W = 680, H = 180;
-  const pts = bars.map((b, i) => [
-    (i / Math.max(1, bars.length - 1)) * (W - 24) + 12,
-    H - (b.n / maxBar) * (H - 32) - 14,
-  ]);
+  const yMax = maxBar <= 4 ? 4 : Math.ceil(maxBar / 4) * 4;
+  const W = 720, H = 228;
+  const padL = 44, padR = 24, padT = 26, padB = 38;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const baseY = padT + plotH;
+
+  const pts = bars.map((b, i) => {
+    const x = bars.length === 1
+      ? padL + plotW / 2
+      : padL + (i / (bars.length - 1)) * plotW;
+    const y = baseY - (b.n / yMax) * plotH;
+    return [x, y];
+  });
   const line = pts.map((p) => p.join(',')).join(' ');
-  const area = pts.length ? `${pts[0][0]},${H} ${line} ${pts[pts.length - 1][0]},${H}` : '';
+  const area = pts.length ? `${pts[0][0]},${baseY} ${line} ${pts[pts.length - 1][0]},${baseY}` : '';
+  const labelStride = Math.max(1, Math.ceil(bars.length / 8));
+  const avgPerBucket = bars.length ? Math.round((data.total / bars.length) * 10) / 10 : 0;
 
   return (
     <div style={{ display: 'grid', gap: 18 }}>
@@ -231,94 +294,224 @@ export default function Analytics() {
         <div className="band-head">
           <div>
             <div className="stat-label">Alerts over time · selected range (per {data.bucket})</div>
-            <p className="band-sub">Hover over any interval along the curve to inspect exact historical volume.</p>
+            <p className="band-sub">
+            </p>
           </div>
-          {hoverIdx !== null && bars[hoverIdx] ? (
-            <span className="badge mono" style={{ color: 'var(--accent)', borderColor: 'var(--accent-border)' }}>
-              {bars[hoverIdx].label} · {bars[hoverIdx].n} alerts
-            </span>
-          ) : (
-            <span className="badge mono">Peak: {maxBar} / {data.bucket}</span>
-          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {hoverIdx !== null && bars[hoverIdx] ? (
+              <span className="badge mono" style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>
+                {bars[hoverIdx].fullLabel} · {bars[hoverIdx].n} {bars[hoverIdx].n === 1 ? 'alert' : 'alerts'}
+              </span>
+            ) : (
+              <>
+                <span className="badge mono">Peak: {maxBar} / {data.bucket}</span>
+                <span className="badge mono" style={{ color: 'var(--text-2)' }}>Avg: {avgPerBucket} / {data.bucket}</span>
+              </>
+            )}
+          </div>
         </div>
 
         {bars.length ? (
-          <>
+          <div className="an-chart-scroll">
             <svg
               viewBox={`0 0 ${W} ${H}`}
-              style={{ width: '100%', height: 195, overflow: 'visible' }}
+              className="an-chart-svg"
+              role="img"
+              aria-label={`Alerts over time per ${data.bucket}`}
               onMouseLeave={() => setHoverIdx(null)}
             >
               <defs>
                 <linearGradient id="ar" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stopColor="var(--accent)" stopOpacity=".32" />
-                  <stop offset="1" stopColor="var(--accent)" stopOpacity="0" />
+                  <stop offset="0" stopColor="var(--accent)" stopOpacity=".30" />
+                  <stop offset="1" stopColor="var(--accent)" stopOpacity="0.02" />
                 </linearGradient>
               </defs>
-              {[0.25, 0.5, 0.75].map((g) => (
-                <line
-                  key={g}
-                  x1="12"
-                  x2={W - 12}
-                  y1={H * g}
-                  y2={H * g}
-                  stroke="var(--divider)"
-                  strokeDasharray="4 4"
-                  strokeWidth="1"
-                />
-              ))}
-              <polygon points={area} fill="url(#ar)" />
-              <polyline
-                points={line}
-                fill="none"
-                stroke="var(--accent)"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              {pts.map(([x, y], i) => (
-                <g key={i} onMouseEnter={() => setHoverIdx(i)} style={{ cursor: 'pointer' }}>
-                  <rect x={x - 10} y="0" width="20" height={H} fill="transparent" />
-                  <circle
-                    cx={x}
-                    cy={y}
-                    r={hoverIdx === i ? 5.5 : 2.8}
-                    fill={hoverIdx === i ? 'var(--accent)' : 'var(--surface)'}
-                    stroke="var(--accent)"
-                    strokeWidth="2"
+
+              {/* Y-axis scale ticks & horizontal gridlines */}
+              {[0, 0.25, 0.5, 0.75, 1].map((g) => {
+                const y = baseY - g * plotH;
+                const tickVal = Math.round(yMax * g);
+                return (
+                  <g key={g}>
+                    <line
+                      x1={padL}
+                      x2={W - padR}
+                      y1={y}
+                      y2={y}
+                      stroke={g === 0 ? 'var(--border)' : 'var(--divider)'}
+                      strokeDasharray={g === 0 ? undefined : '4 4'}
+                      strokeWidth="1"
+                    />
+                    <text
+                      x={padL - 10}
+                      y={y + 4}
+                      textAnchor="end"
+                      fill="var(--text-2)"
+                      fontSize="11"
+                      className="mono"
+                    >
+                      {tickVal}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {/* Vertical guide lines for each data point */}
+              {pts.map(([x, y], i) => {
+                const isHover = hoverIdx === i;
+                return (
+                  <line
+                    key={`v-${i}`}
+                    x1={x}
+                    x2={x}
+                    y1={isHover ? padT : y}
+                    y2={baseY}
+                    stroke={isHover ? 'var(--accent)' : 'var(--divider)'}
+                    strokeDasharray={isHover ? undefined : '2 3'}
+                    strokeWidth={isHover ? '1.5' : '1'}
+                    opacity={isHover ? 0.75 : 0.6}
                   />
-                </g>
-              ))}
+                );
+              })}
+
+              {/* Shaded area and trend line */}
+              {pts.length > 1 && <polygon points={area} fill="url(#ar)" />}
+              {pts.length > 1 && (
+                <polyline
+                  points={line}
+                  fill="none"
+                  stroke="var(--accent)"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+
+              {/* Data points, value labels, X-axis dates, and interactive hover zones */}
+              {pts.map(([x, y], i) => {
+                const b = bars[i];
+                const isHover = hoverIdx === i;
+                const showXLabel = bars.length <= 10 || i % labelStride === 0 || i === bars.length - 1;
+                const showValueLabel = bars.length <= 14 || isHover || b.n === maxBar;
+                const hitW = bars.length > 1 ? Math.max(24, plotW / bars.length) : 80;
+                return (
+                  <g
+                    key={i}
+                    onMouseEnter={() => setHoverIdx(i)}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <rect
+                      x={x - hitW / 2}
+                      y={padT - 10}
+                      width={hitW}
+                      height={plotH + padB}
+                      fill="transparent"
+                    />
+
+                    {/* Subtle vertical bar column on hover */}
+                    {isHover && (
+                      <rect
+                        x={x - 12}
+                        y={y}
+                        width="24"
+                        height={Math.max(2, baseY - y)}
+                        rx="4"
+                        fill="var(--accent)"
+                        opacity="0.14"
+                      />
+                    )}
+
+                    {/* Outer glow ring on hover */}
+                    {isHover && (
+                      <circle
+                        cx={x}
+                        cy={y}
+                        r="9"
+                        fill="var(--accent)"
+                        opacity="0.2"
+                      />
+                    )}
+
+                    <circle
+                      cx={x}
+                      cy={y}
+                      r={isHover ? 5.5 : 4}
+                      fill={isHover ? 'var(--accent)' : 'var(--card)'}
+                      stroke="var(--accent)"
+                      strokeWidth="2.2"
+                    />
+
+                    {/* Exact alert count badge directly above point */}
+                    {showValueLabel && (
+                      <text
+                        x={x}
+                        y={Math.max(13, y - (isHover ? 12 : 9))}
+                        textAnchor="middle"
+                        fill={isHover ? 'var(--accent)' : 'var(--text)'}
+                        fontSize={isHover ? '12' : '11'}
+                        fontWeight="700"
+                        className="mono"
+                      >
+                        {b.n}
+                      </text>
+                    )}
+
+                    {/* X-axis label directly under point */}
+                    {showXLabel && (
+                      <text
+                        x={x}
+                        y={baseY + 22}
+                        textAnchor="middle"
+                        fill={isHover ? 'var(--accent)' : 'var(--text-2)'}
+                        fontSize="11.5"
+                        fontWeight={isHover ? '700' : '500'}
+                        className="mono"
+                      >
+                        {b.label}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
             </svg>
-            <div className="mono" style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--muted)', fontSize: 11, marginTop: 6 }}>
-              <span>{bars[0].label}</span>
-              <span>{bars[Math.floor(bars.length / 2)]?.label}</span>
-              <span>{bars[bars.length - 1].label}</span>
-            </div>
-          </>
+          </div>
         ) : (
           <Empty title="No alerts in this range" note="Try selecting Last 7 days or Last 30 days above." />
         )}
       </div>
 
-      <div className="grid an-two-col">
+      <div className="an-stack">
         <div className="card">
-          <div className="stat-label" style={{ marginBottom: 14 }}>Severity history · selected range</div>
+          <div className="band-head" style={{ marginBottom: 16 }}>
+            <div>
+              <div className="stat-label">Severity breakdown · selected range</div>
+              <p className="band-sub">Proportion of alerts grouped by threat severity level.</p>
+            </div>
+            <span className="badge mono">{data.total.toLocaleString()} total</span>
+          </div>
           {sevData.length === 0 ? (
             <Empty title="No severity data" note="No alerts recorded in this time window." />
           ) : (
-            <div className="an-donut-wrap" style={{ display: 'flex', alignItems: 'center', gap: 24, flexWrap: 'wrap' }}>
+            <div className="an-sev-layout">
               <Donut data={sevData} />
-              <div style={{ flex: 1, minWidth: 160, display: 'grid', gap: 10 }}>
+              <div className="an-sev-list">
                 {sevData.map((d) => {
                   const pct = Math.round((d.n / Math.max(1, data.total)) * 100);
                   return (
-                    <div key={d.label} className="an-sev-row">
-                      <SeverityBadge level={d.label} />
-                      <span className="mono" style={{ marginLeft: 'auto' }}>{d.n.toLocaleString()}</span>
-                      <span className="mono" style={{ color: 'var(--muted)', fontSize: 12, minWidth: 38, textAlign: 'right' }}>
-                        {pct}%
-                      </span>
+                    <div key={d.label} className="an-sev-item">
+                      <div className="an-sev-item-head">
+                        <SeverityBadge level={d.label} />
+                        <div className="an-row-metrics mono">
+                          <b className="an-row-val">{d.n.toLocaleString()}</b>
+                          <span className="an-row-pct">{pct}%</span>
+                        </div>
+                      </div>
+                      <div className="an-sev-track" aria-hidden="true">
+                        <div
+                          className="an-sev-fill"
+                          style={{ width: `${Math.max(4, pct)}%`, background: d.color }}
+                        />
+                      </div>
                     </div>
                   );
                 })}
@@ -328,19 +521,40 @@ export default function Analytics() {
         </div>
 
         <div className="card">
-          <div className="stat-label" style={{ marginBottom: 14 }}>Attack signatures history · selected range</div>
-          <BarList rows={types} color="var(--accent)" />
+          <div className="band-head" style={{ marginBottom: 12 }}>
+            <div>
+              <div className="stat-label">Attack signatures · selected range</div>
+              <p className="band-sub">Most frequent detection signatures and share of total alert volume.</p>
+            </div>
+            <span className="badge mono">{types.length} {types.length === 1 ? 'signature' : 'signatures'}</span>
+          </div>
+          <BarList rows={types} />
         </div>
-      </div>
 
-      <div className="grid an-two-col">
         <div className="card">
-          <div className="stat-label" style={{ marginBottom: 14 }}>Top attacker IPs · selected range</div>
-          <BarList rows={data.sources} color="var(--accent)" />
+          <div className="band-head" style={{ marginBottom: 12 }}>
+            <div>
+              <div className="stat-label">Top attacker IPs · selected range</div>
+              <p className="band-sub">Source addresses generating the highest number of security alerts.</p>
+            </div>
+            <span className="badge mono">{data.unique_sources} unique sources</span>
+          </div>
+          <BarList rows={data.sources} />
         </div>
+
         <div className="card">
-          <div className="stat-label" style={{ marginBottom: 14 }}>Targeted ports · selected range</div>
-          <BarList rows={data.top_ports} color="var(--accent)" prefix="Port " />
+          <div className="band-head" style={{ marginBottom: 12 }}>
+            <div>
+              <div className="stat-label">Targeted ports · selected range</div>
+              <p className="band-sub">Destination service ports most frequently probed or attacked.</p>
+            </div>
+            <span className="badge mono">{data.top_ports.length} top ports</span>
+          </div>
+          <BarList
+            rows={data.top_ports}
+            prefix="Port "
+            suffixFn={(p) => PORT_SERVICES[String(p)] || ''}
+          />
         </div>
       </div>
     </div>
