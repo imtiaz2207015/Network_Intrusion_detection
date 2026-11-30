@@ -143,6 +143,7 @@ def init_db():
         if not cur.fetchone():
             cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT false")
             cur.execute("UPDATE users SET email_verified = true")
+        cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT")
         con.commit()
     finally:
         con.close()
@@ -421,7 +422,13 @@ def register_verify():
     db().commit()
     return jsonify(
         token=make_token(u),
-        user={"username": u["username"], "role": u["role"], "email": u["email"]},
+        user={
+            "id": u["id"],
+            "username": u["username"],
+            "role": u["role"],
+            "email": u["email"],
+            "avatar_url": u.get("avatar_url"),
+        },
     ), 200
 
 
@@ -539,7 +546,13 @@ def login():
     log(True)
     return jsonify(
         token=make_token(u),
-        user={"username": u["username"], "role": u["role"], "email": u["email"]},
+        user={
+            "id": u["id"],
+            "username": u["username"],
+            "role": u["role"],
+            "email": u["email"],
+            "avatar_url": u.get("avatar_url"),
+        },
     )
 
 
@@ -590,7 +603,13 @@ def google_login():
     db().commit()
     return jsonify(
         token=make_token(u),
-        user={"username": u["username"], "role": u["role"], "email": u["email"]},
+        user={
+            "id": u["id"],
+            "username": u["username"],
+            "role": u["role"],
+            "email": u["email"],
+            "avatar_url": u.get("avatar_url"),
+        },
     )
 
 
@@ -638,10 +657,76 @@ def reset_password():
 @app.get("/me")
 @auth_required()
 def me():
-    u = query("SELECT id,username,email,role,created_at FROM users WHERE id=%s", (int(g.user["sub"]),)).fetchone()
+    u = query("SELECT id,username,email,role,created_at,avatar_url FROM users WHERE id=%s", (int(g.user["sub"]),)).fetchone()
     if not u:
         return jsonify(username=g.user["username"], role=g.user["role"])
-    return jsonify(id=u["id"], username=u["username"], role=u["role"], email=u["email"], created_at=u["created_at"])
+    return jsonify(
+        id=u["id"],
+        username=u["username"],
+        role=u["role"],
+        email=u["email"],
+        created_at=u["created_at"],
+        avatar_url=u.get("avatar_url"),
+    )
+
+
+AVATAR_RE = re.compile(r"^data:image/(jpeg|jpg|png|webp|gif);base64,([A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
+AVATAR_MAX_BYTES = 2 * 1024 * 1024  # 2 MB
+
+
+@app.route("/avatar", methods=["PUT", "POST", "DELETE"])
+@auth_required()
+def update_avatar():
+    import base64
+    uid = int(g.user["sub"])
+    if request.method == "DELETE":
+        query("UPDATE users SET avatar_url=NULL WHERE id=%s", (uid,))
+        db().commit()
+        return jsonify(ok=True, avatar_url=None)
+
+    d = request.get_json(silent=True) or {}
+    raw = (d.get("avatar") or d.get("avatar_url") or "").strip()
+    if not raw:
+        query("UPDATE users SET avatar_url=NULL WHERE id=%s", (uid,))
+        db().commit()
+        return jsonify(ok=True, avatar_url=None)
+
+    m = AVATAR_RE.match(raw)
+    if not m:
+        return jsonify(error="Photo must be a valid JPG, PNG, WebP, or GIF image"), 400
+    ext = m.group(1).lower()
+    if ext == "jpg":
+        ext = "jpeg"
+    b64_payload = re.sub(r"\s+", "", m.group(2))
+    try:
+        decoded = base64.b64decode(b64_payload, validate=True)
+    except Exception:
+        return jsonify(error="Invalid image data"), 400
+    if len(decoded) > AVATAR_MAX_BYTES:
+        return jsonify(error="Image must be 2 MB or smaller"), 400
+
+    clean_data_url = f"data:image/{ext};base64,{b64_payload}"
+    query("UPDATE users SET avatar_url=%s WHERE id=%s", (clean_data_url, uid))
+    db().commit()
+    return jsonify(ok=True, avatar_url=clean_data_url)
+
+
+@app.get("/avatar/<int:uid>")
+def get_avatar(uid):
+    import base64
+    import flask
+    row = query("SELECT avatar_url FROM users WHERE id=%s", (uid,)).fetchone()
+    if not row or not row.get("avatar_url"):
+        return jsonify(error="Avatar not found"), 404
+    m = AVATAR_RE.match(row["avatar_url"])
+    if not m:
+        return jsonify(error="Avatar not found"), 404
+    mime = "image/" + ("jpeg" if m.group(1).lower() == "jpg" else m.group(1).lower())
+    raw_bytes = base64.b64decode(re.sub(r"\s+", "", m.group(2)))
+    resp_cls = getattr(flask, "Response", None)
+    if resp_cls:
+        return resp_cls(raw_bytes, mimetype=mime)
+    return raw_bytes, 200
 
 
 @app.get("/users")

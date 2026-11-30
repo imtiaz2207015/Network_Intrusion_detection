@@ -24,7 +24,7 @@ FMT = "%Y-%m-%d %H:%M:%S"
 # Same rules as severity() in the frontend utils.js
 def sev(t):
     t = (t or "").lower()
-    if "dos" in t or "syn" in t:
+    if "dos" in t or "syn" in t or "malware" in t or "trojan" in t or "web attack" in t or "exploit" in t:
         return "Critical"
     if "brute" in t or "udp" in t or "icmp" in t:
         return "High"

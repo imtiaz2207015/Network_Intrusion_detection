@@ -123,7 +123,8 @@ for _x in (os.environ.get("BLOCK_ALLOWLIST") or "").split(","):
         except ValueError:
             pass
 
-LIVE_STATUSES = ("active", "unblock_requested")
+LIVE_STATUSES = ("active", "unblock_requested", "pending_apply")
+PENDING_COMMAND_TTL_SECONDS = 7 * 86400  # 7 days: stale unapplied pending commands are marked expired_stale
 STATUSES = ("new", "investigating", "resolved")
 _legacy_migrated = False
 
@@ -222,6 +223,15 @@ def run_legacy_migration(cur):
     cur.execute(
         "UPDATE blocked_ips SET owner_user_id=%s, sensor_id=COALESCE(sensor_id, %s) WHERE owner_user_id IS NULL",
         (uid, sensor_id),
+    )
+    # Normalize any legacy/cross-user manual block attributions on this owner's rows
+    cur.execute(
+        """UPDATE blocked_ips SET blocked_by=%s
+           WHERE owner_user_id=%s
+             AND source != 'auto'
+             AND lower(blocked_by) NOT IN ('auto', 'system')
+             AND blocked_by != %s""",
+        (owner["username"], uid, owner["username"]),
     )
     cur.execute(
         "UPDATE sensor_status SET id=%s, owner_user_id=%s, sensor_id=COALESCE(sensor_id, %s) WHERE owner_user_id IS NULL",
@@ -352,10 +362,27 @@ def init_db():
     ALTER TABLE blocked_ips ADD COLUMN IF NOT EXISTS sensor_id INTEGER;
     ALTER TABLE blocked_ips ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual';
     ALTER TABLE blocked_ips ADD COLUMN IF NOT EXISTS reason TEXT;
+    ALTER TABLE blocked_ips ADD COLUMN IF NOT EXISTS pending_action TEXT;
     DROP INDEX IF EXISTS idx_blocked_ips_active;
+    DROP INDEX IF EXISTS idx_blocked_ips_owner_active;
     CREATE UNIQUE INDEX IF NOT EXISTS idx_blocked_ips_owner_active
-      ON blocked_ips(owner_user_id, ip) WHERE status IN ('active','unblock_requested');
+      ON blocked_ips(owner_user_id, ip) WHERE status IN ('active','unblock_requested') OR (status = 'pending_apply' AND pending_action = 'block');
     CREATE INDEX IF NOT EXISTS idx_blocked_ips_owner ON blocked_ips(owner_user_id);
+
+    CREATE TABLE IF NOT EXISTS firewall_commands(
+      id SERIAL PRIMARY KEY,
+      owner_user_id INTEGER NOT NULL,
+      sensor_id INTEGER,
+      blocked_ip_id INTEGER,
+      ip TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_status TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending_apply',
+      created_at TEXT NOT NULL,
+      created_ts DOUBLE PRECISION NOT NULL,
+      applied_at TEXT);
+    CREATE INDEX IF NOT EXISTS idx_firewall_commands_owner_status
+      ON firewall_commands(owner_user_id, status, id ASC);
 
     CREATE TABLE IF NOT EXISTS user_protection_settings(
       user_id INTEGER PRIMARY KEY,
@@ -1200,7 +1227,7 @@ def _validate_alert_payload(d):
     src = str(d.get("src", "")).strip()[:64]
     if not atype or not src:
         return None, "type and src are required"
-    t = str(d.get("time") or now_iso())[:19]
+    t = (lambda s: s if s.endswith("Z") else s[:19])(str(d.get("time") or now_iso()).strip())
     dst = str(d.get("dst", "-"))[:64]
     dport = str(d.get("dport", "-"))[:10]
     detail = str(d.get("detail", ""))[:300]
@@ -1589,18 +1616,127 @@ def sensors_me_regenerate():
     return jsonify(format_sensor_response(dict(updated), raw_key=raw_key))
 
 
-# ---------- IP blocking (strictly per owner_user_id) ----------
-def expire_blocks(uid=None):
+# ---------- IP blocking (strictly per owner_user_id, with offline-tolerant pending_apply queue) ----------
+def is_sensor_currently_online(uid, now_ts=None):
+    """Returns True if the user's sensor has checked in within SENSOR_OFFLINE_SECONDS.
+    If no sensor_status heartbeat row has ever been recorded (e.g. local/headless test mode),
+    defaults to True unless SENSOR_FORCE_OFFLINE=1 is set."""
+    if os.environ.get("SENSOR_FORCE_OFFLINE") == "1":
+        return False
+    r = query("SELECT last_seen FROM sensor_status WHERE owner_user_id=%s", (uid,)).fetchone()
+    if not r or r.get("last_seen") is None:
+        return True
+    now = time.time() if now_ts is None else float(now_ts)
+    age = max(0.0, now - float(r["last_seen"]))
+    return age < SENSOR_OFFLINE_SECONDS
+
+
+def enqueue_firewall_command(uid, sid, blocked_ip_id, ip, action, target_status, now_ts=None):
+    """Enqueues an ordered pending_apply command (action='block'|'unblock') for pi_enforcer."""
+    ts = time.time() if now_ts is None else float(now_ts)
+    ts_iso = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    row = query(
+        """INSERT INTO firewall_commands(
+             owner_user_id, sensor_id, blocked_ip_id, ip, action, target_status, status, created_at, created_ts
+           ) VALUES(%s, %s, %s, %s, %s, %s, 'pending_apply', %s, %s)
+           RETURNING *""",
+        (uid, sid, blocked_ip_id, ip, action, target_status, ts_iso, ts),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def cleanup_stale_pending_commands(uid=None, now_ts=None):
+    """Clears/expires pending_apply commands that have sat unapplied for longer than PENDING_COMMAND_TTL_SECONDS."""
+    now = time.time() if now_ts is None else float(now_ts)
+    cutoff = now - PENDING_COMMAND_TTL_SECONDS
+    now_str = datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     if uid is not None:
-        query("""UPDATE blocked_ips SET status='expired', resolved_by='system', resolved_at=%s
-                 WHERE owner_user_id=%s AND status IN ('active','unblock_requested')
-                 AND expires_at IS NOT NULL AND expires_at < %s""",
-              (now_iso(), uid, time.time()))
+        stale = query(
+            """SELECT id, blocked_ip_id, target_status FROM firewall_commands
+               WHERE owner_user_id=%s AND status='pending_apply' AND created_ts < %s
+               ORDER BY id ASC""",
+            (uid, cutoff),
+        ).fetchall()
     else:
-        query("""UPDATE blocked_ips SET status='expired', resolved_by='system', resolved_at=%s
-                 WHERE status IN ('active','unblock_requested')
-                 AND expires_at IS NOT NULL AND expires_at < %s""",
-              (now_iso(), time.time()))
+        stale = query(
+            """SELECT id, blocked_ip_id, target_status FROM firewall_commands
+               WHERE status='pending_apply' AND created_ts < %s
+               ORDER BY id ASC""",
+            (cutoff,),
+        ).fetchall()
+    for cmd in stale:
+        query(
+            "UPDATE firewall_commands SET status='expired_stale', applied_at=%s WHERE id=%s",
+            (now_str, cmd["id"]),
+        )
+        bid = cmd.get("blocked_ip_id")
+        if bid:
+            final_st = cmd["target_status"] if cmd["target_status"] in ("unblocked", "expired") else "expired"
+            query(
+                """UPDATE blocked_ips
+                   SET status=%s, pending_action=NULL,
+                       resolved_by=COALESCE(resolved_by, 'system'),
+                       resolved_at=COALESCE(resolved_at, %s)
+                   WHERE id=%s AND status='pending_apply'""",
+                (final_st, now_str, bid),
+            )
+
+
+def expire_blocks(uid=None, now_ts=None):
+    now = time.time() if now_ts is None else float(now_ts)
+    now_str = datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    cleanup_stale_pending_commands(uid=uid, now_ts=now)
+
+    if uid is not None:
+        due_rows = query(
+            """SELECT id, ip, owner_user_id, sensor_id, status, pending_action
+               FROM blocked_ips
+               WHERE owner_user_id=%s
+                 AND (status IN ('active','unblock_requested')
+                      OR (status='pending_apply' AND pending_action='block'))
+                 AND expires_at IS NOT NULL AND expires_at < %s
+               ORDER BY id ASC""",
+            (uid, now),
+        ).fetchall()
+    else:
+        due_rows = query(
+            """SELECT id, ip, owner_user_id, sensor_id, status, pending_action
+               FROM blocked_ips
+               WHERE (status IN ('active','unblock_requested')
+                      OR (status='pending_apply' AND pending_action='block'))
+                 AND expires_at IS NOT NULL AND expires_at < %s
+               ORDER BY id ASC""",
+            (now,),
+        ).fetchall()
+
+    online_cache = {}
+    for r in due_rows:
+        owner_id = r["owner_user_id"]
+        if owner_id not in online_cache:
+            online_cache[owner_id] = is_sensor_currently_online(owner_id, now_ts=now)
+        if online_cache[owner_id]:
+            query(
+                """UPDATE blocked_ips
+                   SET status='expired', pending_action=NULL, resolved_by='system', resolved_at=%s
+                   WHERE id=%s""",
+                (now_str, r["id"]),
+            )
+            query(
+                """UPDATE firewall_commands SET status='applied', applied_at=%s
+                   WHERE blocked_ip_id=%s AND status='pending_apply'""",
+                (now_str, r["id"]),
+            )
+        else:
+            # Sensor is offline when expiry passes: queue an actual unblock command and keep status='pending_apply'
+            query(
+                """UPDATE blocked_ips
+                   SET status='pending_apply', pending_action='expire', resolved_by='system', resolved_at=%s
+                   WHERE id=%s""",
+                (now_str, r["id"]),
+            )
+            enqueue_firewall_command(
+                owner_id, r.get("sensor_id"), r["id"], r["ip"], "unblock", "expired", now_ts=now
+            )
     db().commit()
 
 
@@ -1690,7 +1826,10 @@ def block_ip():
 
     expire_blocks(uid)
     live = query(
-        "SELECT COUNT(*) AS n FROM blocked_ips WHERE owner_user_id=%s AND status IN ('active','unblock_requested')",
+        """SELECT COUNT(*) AS n FROM blocked_ips
+           WHERE owner_user_id=%s
+             AND (status IN ('active','unblock_requested')
+                  OR (status='pending_apply' AND pending_action='block'))""",
         (uid,)
     ).fetchone()["n"]
     if live >= BLOCK_MAX_ACTIVE:
@@ -1704,12 +1843,19 @@ def block_ip():
             raw_reason = f"{alert_row['type']} (Alert #{alert_id})"
         else:
             raw_reason = "Manual block"
+
+    sensor_online = is_sensor_currently_online(uid)
+    initial_status = "active" if sensor_online else "pending_apply"
+    initial_pending_action = None if sensor_online else "block"
+
     try:
         row = query(
-            """INSERT INTO blocked_ips(ip,alert_id,status,blocked_by,blocked_at,expires_at,owner_user_id,sensor_id,source,reason)
-               VALUES(%s,%s,'active',%s,%s,%s,%s,%s,'manual',%s) RETURNING *""",
-            (ip, alert_id, g.user["username"], now_iso(), expires_at, uid, sid, raw_reason)
+            """INSERT INTO blocked_ips(ip,alert_id,status,blocked_by,blocked_at,expires_at,owner_user_id,sensor_id,source,reason,pending_action)
+               VALUES(%s,%s,%s,%s,%s,%s,%s,%s,'manual',%s,%s) RETURNING *""",
+            (ip, alert_id, initial_status, g.user["username"], now_iso(), expires_at, uid, sid, raw_reason, initial_pending_action)
         ).fetchone()
+        if not sensor_online and row:
+            enqueue_firewall_command(uid, sid, row["id"], ip, "block", "active")
         db().commit()
     except psycopg2.IntegrityError:
         db().rollback()
@@ -1723,6 +1869,7 @@ def block_ip():
 @auth_required()
 def list_blocked_ips():
     uid = current_uid()
+    uname = g.user.get("username") or "user"
     expire_blocks(uid)
     rows = query(
         "SELECT * FROM blocked_ips WHERE owner_user_id=%s ORDER BY id DESC LIMIT 200",
@@ -1732,6 +1879,11 @@ def list_blocked_ips():
     out = []
     for r in rows:
         r = dict(r)
+        is_auto = str(r.get("source") or "").lower() == "auto" or str(r.get("blocked_by") or "").lower() in ("auto", "system")
+        r["blocked_by"] = "system" if is_auto else uname
+        if r.get("resolved_by"):
+            is_sys_res = str(r["resolved_by"]).lower() in ("auto", "system")
+            r["resolved_by"] = "system" if is_sys_res else uname
         if r["status"] in LIVE_STATUSES and r.get("expires_at"):
             r["seconds_left"] = max(0, int(r["expires_at"] - now))
         else:
@@ -1745,14 +1897,42 @@ def list_blocked_ips():
 @auth_required()
 def unblock(bid):
     uid = current_uid()
-    cur = query(
-        """UPDATE blocked_ips SET status='unblocked', resolved_by=%s, resolved_at=%s
-           WHERE id=%s AND owner_user_id=%s AND status IN ('active','unblock_requested')""",
-        (g.user["username"], now_iso(), bid, uid))
-    db().commit()
-    if cur.rowcount == 0:
+    existing = query(
+        """SELECT id, ip, sensor_id, status, pending_action FROM blocked_ips
+           WHERE id=%s AND owner_user_id=%s
+             AND (status IN ('active','unblock_requested')
+                  OR (status='pending_apply' AND pending_action='block'))""",
+        (bid, uid),
+    ).fetchone()
+    if not existing:
         return jsonify(error="Block not found or already resolved"), 404
-    return jsonify(ok=True)
+
+    now_str = now_iso()
+    sensor_online = is_sensor_currently_online(uid)
+    if sensor_online:
+        query(
+            """UPDATE blocked_ips SET status='unblocked', pending_action=NULL, resolved_by=%s, resolved_at=%s
+               WHERE id=%s AND owner_user_id=%s""",
+            (g.user["username"], now_str, bid, uid),
+        )
+        query(
+            """UPDATE firewall_commands SET status='applied', applied_at=%s
+               WHERE blocked_ip_id=%s AND status='pending_apply'""",
+            (now_str, bid),
+        )
+        db().commit()
+        return jsonify(ok=True, status="unblocked")
+    else:
+        query(
+            """UPDATE blocked_ips SET status='pending_apply', pending_action='unblock', resolved_by=%s, resolved_at=%s
+               WHERE id=%s AND owner_user_id=%s""",
+            (g.user["username"], now_str, bid, uid),
+        )
+        enqueue_firewall_command(
+            uid, existing.get("sensor_id"), bid, existing["ip"], "unblock", "unblocked"
+        )
+        db().commit()
+        return jsonify(ok=True, status="pending_apply", pending_action="unblock")
 
 
 @app.post("/blocked-ips/<int:bid>/request-unblock")
@@ -1786,12 +1966,104 @@ def active_for_sensor():
     uid = int(s["owner_user_id"])
     expire_blocks(uid)
     rows = query(
-        "SELECT ip FROM blocked_ips WHERE owner_user_id=%s AND status IN ('active','unblock_requested') ORDER BY id DESC",
+        """SELECT ip FROM blocked_ips
+           WHERE owner_user_id=%s
+             AND (status IN ('active','unblock_requested')
+                  OR (status='pending_apply' AND pending_action='block'))
+           ORDER BY id DESC""",
+        (uid,)
+    ).fetchall()
+    pending_cmds = query(
+        """SELECT id, blocked_ip_id, ip, action, target_status, status, created_at
+           FROM firewall_commands
+           WHERE owner_user_id=%s AND status='pending_apply'
+           ORDER BY id ASC""",
         (uid,)
     ).fetchall()
     user_allow = [r["ip"] for r in query("SELECT ip FROM allowlist WHERE owner_user_id=%s", (uid,)).fetchall()]
     combined_allow = sorted(BLOCK_ALLOWLIST.union(user_allow))
-    return jsonify(ips=[r["ip"] for r in rows], allowlist=combined_allow)
+    return jsonify(
+        ips=[r["ip"] for r in rows],
+        allowlist=combined_allow,
+        pending_commands=[dict(c) for c in pending_cmds],
+    )
+
+
+@app.post("/sensor/blocked-ips/ack")
+def ack_sensor_commands():
+    s = authenticate_sensor()
+    if not s:
+        return jsonify(error="Unauthorized"), 401
+    uid = int(s["owner_user_id"])
+    sid = int(s["id"])
+    d = request.get_json(silent=True) or {}
+    raw_ids = d.get("command_ids")
+    if raw_ids is None and d.get("command_id") is not None:
+        raw_ids = [d.get("command_id")]
+    if not isinstance(raw_ids, list):
+        return jsonify(error="command_ids must be a list"), 400
+
+    cmd_ids = []
+    for x in raw_ids:
+        try:
+            cmd_ids.append(int(x))
+        except (TypeError, ValueError):
+            return jsonify(error="command_ids must contain integers"), 400
+
+    now_ts = time.time()
+    now_str = now_iso()
+    # Record sensor reachability when it ACKs firewall commands
+    query(
+        """INSERT INTO sensor_status(id, host, packets, uptime, last_seen, owner_user_id, sensor_id)
+           VALUES(%s, 'pi-enforcer', 0, 0, %s, %s, %s)
+           ON CONFLICT (owner_user_id) DO UPDATE SET last_seen=EXCLUDED.last_seen""",
+        (uid, now_ts, uid, sid),
+    )
+    query("UPDATE sensors SET last_seen_at=%s WHERE id=%s", (now_str, sid))
+
+    applied_ids = []
+    for cid in cmd_ids:
+        cmd = query(
+            """SELECT * FROM firewall_commands
+               WHERE id=%s AND owner_user_id=%s AND status='pending_apply'""",
+            (cid, uid),
+        ).fetchone()
+        if not cmd:
+            continue
+        query(
+            "UPDATE firewall_commands SET status='applied', applied_at=%s WHERE id=%s",
+            (now_str, cid),
+        )
+        applied_ids.append(cid)
+        bid = cmd.get("blocked_ip_id")
+        if bid:
+            # Only transition blocked_ips if no newer pending_apply command is still queued for the same row
+            newer = query(
+                """SELECT id FROM firewall_commands
+                   WHERE blocked_ip_id=%s AND owner_user_id=%s AND status='pending_apply' AND id > %s
+                   ORDER BY id ASC LIMIT 1""",
+                (bid, uid, cid),
+            ).fetchone()
+            if not newer:
+                target_st = cmd["target_status"]
+                if target_st == "active":
+                    query(
+                        """UPDATE blocked_ips
+                           SET status='active', pending_action=NULL
+                           WHERE id=%s AND owner_user_id=%s""",
+                        (bid, uid),
+                    )
+                elif target_st in ("unblocked", "expired"):
+                    query(
+                        """UPDATE blocked_ips
+                           SET status=%s, pending_action=NULL,
+                               resolved_by=COALESCE(resolved_by, 'system'),
+                               resolved_at=COALESCE(resolved_at, %s)
+                           WHERE id=%s AND owner_user_id=%s""",
+                        (target_st, now_str, bid, uid),
+                    )
+    db().commit()
+    return jsonify(ok=True, applied=applied_ids)
 
 
 # ---------- Protection Modes (Auto vs Manual IP Blocking) ----------
@@ -1943,26 +2215,43 @@ def _compute_auto_block_duration(uid, ip, now_ts):
     return int(AUTO_BLOCK_FIRST_MINUTES), ""
 
 
-def _evict_closest_expiring_block(uid, alert_id, atype, now_iso_str):
+def _evict_closest_expiring_block(uid, alert_id, atype, now_iso_str, now_ts=None):
     """
     When active blocks reach BLOCK_MAX_ACTIVE, removes the active block closest to expiring
     (non-null expires_at first, smallest expires_at, then oldest id), logs it in auto_block_audit,
     and returns True if a slot was freed.
     """
     victim = query(
-        """SELECT id, ip, expires_at FROM blocked_ips
-           WHERE owner_user_id=%s AND status IN ('active','unblock_requested')
+        """SELECT id, ip, sensor_id, expires_at FROM blocked_ips
+           WHERE owner_user_id=%s
+             AND (status IN ('active','unblock_requested')
+                  OR (status='pending_apply' AND pending_action='block'))
            ORDER BY (expires_at IS NULL) ASC, expires_at ASC, id ASC
            LIMIT 1""",
         (uid,),
     ).fetchone()
     if not victim:
         return False
-    query(
-        """UPDATE blocked_ips SET status='expired', resolved_by='system', resolved_at=%s
-           WHERE id=%s AND owner_user_id=%s""",
-        (now_iso_str, victim["id"], uid),
-    )
+    if is_sensor_currently_online(uid, now_ts=now_ts):
+        query(
+            """UPDATE blocked_ips SET status='expired', pending_action=NULL, resolved_by='system', resolved_at=%s
+               WHERE id=%s AND owner_user_id=%s""",
+            (now_iso_str, victim["id"], uid),
+        )
+        query(
+            """UPDATE firewall_commands SET status='applied', applied_at=%s
+               WHERE blocked_ip_id=%s AND status='pending_apply'""",
+            (now_iso_str, victim["id"]),
+        )
+    else:
+        query(
+            """UPDATE blocked_ips SET status='pending_apply', pending_action='expire', resolved_by='system', resolved_at=%s
+               WHERE id=%s AND owner_user_id=%s""",
+            (now_iso_str, victim["id"], uid),
+        )
+        enqueue_firewall_command(
+            uid, victim.get("sensor_id"), victim["id"], victim["ip"], "unblock", "expired", now_ts=now_ts
+        )
     db().commit()
     _record_auto_block_audit(
         uid,
@@ -2040,7 +2329,10 @@ def evaluate_auto_block(uid, sid, alert_id, atype, src, now_ts=None):
         return "skipped_unblockable"
 
     dup = query(
-        "SELECT id FROM blocked_ips WHERE owner_user_id=%s AND ip=%s AND status IN ('active','unblock_requested')",
+        """SELECT id FROM blocked_ips
+           WHERE owner_user_id=%s AND ip=%s
+             AND (status IN ('active','unblock_requested')
+                  OR (status='pending_apply' AND pending_action='block'))""",
         (uid, clean_ip),
     ).fetchone()
     if dup:
@@ -2052,30 +2344,41 @@ def evaluate_auto_block(uid, sid, alert_id, atype, src, now_ts=None):
 
     now_str = datetime.fromtimestamp(float(now_ts), tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     live = query(
-        "SELECT COUNT(*) AS n FROM blocked_ips WHERE owner_user_id=%s AND status IN ('active','unblock_requested')",
+        """SELECT COUNT(*) AS n FROM blocked_ips
+           WHERE owner_user_id=%s
+             AND (status IN ('active','unblock_requested')
+                  OR (status='pending_apply' AND pending_action='block'))""",
         (uid,),
     ).fetchone()["n"]
     while live >= BLOCK_MAX_ACTIVE:
-        if not _evict_closest_expiring_block(uid, alert_id, atype, now_str):
+        if not _evict_closest_expiring_block(uid, alert_id, atype, now_str, now_ts=now_ts):
             _record_auto_block_audit(
                 uid, clean_ip, alert_id, atype, "skipped",
                 f"Too many active blocks (max {BLOCK_MAX_ACTIVE})",
             )
             return "skipped_cap"
         live = query(
-            "SELECT COUNT(*) AS n FROM blocked_ips WHERE owner_user_id=%s AND status IN ('active','unblock_requested')",
+            """SELECT COUNT(*) AS n FROM blocked_ips
+               WHERE owner_user_id=%s
+                 AND (status IN ('active','unblock_requested')
+                      OR (status='pending_apply' AND pending_action='block'))""",
             (uid,),
         ).fetchone()["n"]
 
     duration_min, suffix = _compute_auto_block_duration(uid, clean_ip, now_ts)
     reason_text = f"{atype} x{match_count} in {win_min} min{suffix}"
     expires_at = float(now_ts) + (duration_min * 60)
+    sensor_online = is_sensor_currently_online(uid, now_ts=now_ts)
+    initial_status = "active" if sensor_online else "pending_apply"
+    initial_pending_action = None if sensor_online else "block"
     try:
-        query(
-            """INSERT INTO blocked_ips(ip,alert_id,status,blocked_by,blocked_at,expires_at,owner_user_id,sensor_id,source,reason)
-               VALUES(%s,%s,'active','auto',%s,%s,%s,%s,'auto',%s)""",
-            (clean_ip, alert_id, now_str, expires_at, uid, sid, reason_text),
-        )
+        ins_row = query(
+            """INSERT INTO blocked_ips(ip,alert_id,status,blocked_by,blocked_at,expires_at,owner_user_id,sensor_id,source,reason,pending_action)
+               VALUES(%s,%s,%s,'auto',%s,%s,%s,%s,'auto',%s,%s) RETURNING id""",
+            (clean_ip, alert_id, initial_status, now_str, expires_at, uid, sid, reason_text, initial_pending_action),
+        ).fetchone()
+        if not sensor_online and ins_row:
+            enqueue_firewall_command(uid, sid, ins_row["id"], clean_ip, "block", "active", now_ts=now_ts)
         db().commit()
     except psycopg2.IntegrityError:
         db().rollback()
