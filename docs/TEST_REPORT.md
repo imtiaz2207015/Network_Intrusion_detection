@@ -47,3 +47,21 @@ Full-dataset training was killed by out-of-memory (OOM) on the `5.1 GB` RAM lapt
 
 ---
 
+## B. Sensor Unit Tests (`MachineLearningCVE/tests`)
+- **Command:** `cd MachineLearningCVE && pytest tests -q` (in `~/nids-venv`, `scapy 2.8.0`)
+- **Result:** **17 passed, 0 failed** (`5.22 s`)
+- **Test files covered:**
+  - `tests/test_bruteforce_detection.py` (synthetic Scapy TCP/IP packets, mocked `log_alert`)
+  - `tests/test_pi_enforcer.py` (mocked `iptables` subprocess runner and mocked HTTP fetcher/acker)
+
+---
+
+## C. Live Detection Test (Personal Hotspot)
+| Test Case | Tool / Setup | Observed Result | Notes |
+|---|---|---|---|
+| PortScan (TCP connect scan) | Phone Termux `nmap 7.99` (`nmap -sT`, non-root) on personal hotspot | **Detected:** Sensor logged `[ATTACK - PortScan]`; web dashboard showed real `PortScan` alerts | source IPs `192.168.43.21` and `192.168.43.1`, date `2026-12-05`, detected by the ML sensor; `-sS` SYN scan not used (Termux has no root) |
+| Suricata signature alerting during `nmap -sT` | Host Suricata `8.0.3` (`69,637` rules, interface `wlo1`) | **0 new `fast.log` alerts** for `nmap -sT` | Suricata ran normally; cause not confirmed |
+| Detection delay (seconds) | End-to-end attack-to-dashboard latency | `TODO: Phase B` | — |
+
+---
+
