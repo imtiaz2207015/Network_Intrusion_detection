@@ -65,3 +65,48 @@ Full-dataset training was killed by out-of-memory (OOM) on the `5.1 GB` RAM lapt
 
 ---
 
+## D. Resource Usage (IDLE Measurements Only)
+
+> **Important:** All numbers below were captured via `docker stats --no-stream` and `free -h` while the system was **IDLE** (not under scan or flood load).
+
+### Container Stats (`docker stats --no-stream`, IDLE)
+| Container | CPU % | MEM Usage / Limit | MEM % |
+|---|---:|---|---:|
+| `nids-platform-sensor-1` | `0.26%` | `121.3MiB / 5.133GiB` | `2.31%` |
+| `nids-platform-alert-1` | `0.02%` | `26.02MiB / 5.133GiB` | `0.50%` |
+| `nids-platform-auth-1` | `0.01%` | `4.949MiB / 5.133GiB` | `0.09%` |
+| `nids-platform-gateway-1` | `0.00%` | `1.242MiB / 5.133GiB` | `0.02%` |
+| `nids-platform-analytics-1` | `0.01%` | `5.383MiB / 5.133GiB` | `0.10%` |
+| `nids-platform-db-1` | `8.72%` | `21.58MiB / 5.133GiB` | `0.41%` |
+| `nids-platform-frontend-1` | `0.00%` | `4.344MiB / 5.133GiB` | `0.08%` |
+
+### Host Memory (`free -h`, IDLE)
+| Type | Total | Used | Free | Shared | Buff/Cache | Available |
+|---|---:|---:|---:|---:|---:|---:|
+| RAM (`Mem`) | `5.1Gi` | `3.5Gi` | `159Mi` | `38Mi` | `1.8Gi` | `1.7Gi` |
+| Swap | `4.0Gi` | `2.3Gi` | `1.7Gi` | — | — | — |
+
+---
+
+## E. Not Yet Measured (`TODO: Phase B`)
+| Test / Metric | Status |
+|---|---|
+| Live UDP Flood detection test | `TODO: Phase B` |
+| Live DoS / SYN Flood detection test | `TODO: Phase B` |
+| Live BruteForce detection test | `TODO: Phase B` |
+| Live ICMP Flood detection test | `TODO: Phase B` |
+| Normal browsing false-positive rate (5–10 min baseline) | `TODO: Phase B` |
+| Detection delay (seconds from traffic start to alert) | `TODO: Phase B` |
+| Resource usage under active scan / attack load (`docker stats`) | `TODO: Phase B` |
+| Larger `nids-platform/tests` suite (not run on this machine; it truncates tables and needs a separate throwaway database) | `TODO: Phase B` |
+
+---
+
+## F. Limitations
+1. **25% training subsample:** Full-dataset training was OOM-killed on `5.1 GB` RAM; the deployed 23-feature model was trained on a `25%` stratified sample (`706,969` rows). The `~99.68%` accuracy comes from a held-out CICIDS2017 split (`141,394` rows), not live traffic.
+2. **Home Wi-Fi false positives observed:** During home Wi-Fi use, the sensor raised false `UDP Flood` alerts on normal QUIC/UDP 443 traffic and a `PortScan` false positive on the router.
+3. **Suricata behavior on `-sT` scans:** After updating `/etc/suricata/suricata.yaml` from `eth0` to `wlo1`, Suricata `8.0.3` (`69,637` rules) ran without error but produced no new `fast.log` alerts for `nmap -sT` scans (cause unconfirmed).
+4. **Raspberry Pi / `iptables` not tested on hardware:** No Raspberry Pi was available, so `pi_enforcer.py` was tested only via mocked unit tests (`test_pi_enforcer.py`), not against real `iptables`.
+5. **Non-root scan limitation:** Termux on the test phone has no root privileges, so only `nmap -sT` (TCP connect) was run, not `-sS` (SYN scan).
+6. **Small-scale local test scope:** Evaluated on a single laptop and personal hotspot only; no public deployment.
+7. **Dataset domain gap:** Offline accuracy is measured on 2017 CICIDS2017 traffic; live traffic differs, so it does not guarantee live accuracy.
