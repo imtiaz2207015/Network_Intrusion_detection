@@ -49,3 +49,31 @@ Verified against `MachineLearningCVE/Dockerfile.sensor`, `nids-platform/*/requir
 *Note on Windows-only entries in `licenses_full.csv`:* `@rolldown/binding-win32-x64-msvc` (`1.2.19`, `MIT`) and `lightningcss-win32-x64-msvc` (`1.33.0`, `MPL-2.0`) appear in `licenses_full.csv` **from an earlier Windows build snapshot, not present on the Ubuntu host**.
 
 ---
+
+## 3. Infrastructure, Host Tools & External Data
+
+| Name | Version (verified / pinned) | Purpose | License |
+|---|---|---|---|
+| `Docker` | `29.10.1` (`docker --version`) | Container runtime and Compose orchestration | `Apache-2.0` (Docker Engine on Linux; verify) |
+| `Suricata` | `8.0.3` (`suricata --build-info`) | Host signature-based IDS (`69,637` rules) | `GPL-2.0-only` |
+| `nmap` | `7.99` (Termux on test phone) | External TCP connect (`-sT`) scan testing tool | `NPSL-0.95` (verify) |
+| `hping3` | pending operator check | SYN flood / packet testing tool (listed in `licenses_full.csv`) | `GPL-2.0-only` (pending operator check) |
+| `iptables` | pending operator check | Linux firewall CLI (`pi_enforcer.py` tested via mocks only) | `GPL-2.0-only` (pending operator check) |
+| `libpcap0.8` | apt package in `Dockerfile.sensor` | Packet capture library for Scapy | `BSD-3-Clause` (per `licenses_full.csv`; verify) |
+| `python:3.11-slim` | `Dockerfile.sensor` base image | Sensor container OS + Python runtime | `PSF-2.0` / Debian mixed (verify) |
+| `python:3.12-slim` | backend service base image | Backend services runtime | `PSF-2.0` / Debian mixed (verify) |
+| `node:22-slim` | frontend build stage image | Frontend build container | `MIT` / Debian mixed (verify) |
+| `postgres:16-alpine` | `docker-compose.yml` | Relational database (`auth_db`, `alerts_db`) | `PostgreSQL License` / Alpine mixed (verify) |
+| `nginx:alpine` | `docker-compose.yml` | Reverse proxy gateway and static web server | `BSD-2-Clause` / Alpine mixed (verify) |
+| `CICIDS2017` | 2017 release | Offline ML training & evaluation dataset | UNB CIC Academic/Research Terms (citation required) |
+| `Emerging Threats (ET) Open Ruleset` | Rolling / `suricata-update` | Suricata community IDS ruleset | BSD-style / Open-Source (verify) |
+| `hero-bg.jpg / hero.png` | N/A | Unused asset files listed in `licenses_full.csv` | `verify` |
+
+---
+
+## 4. GPL / AGPL / LGPL Notes
+- **AGPL packages:** `0` found.
+- **`scapy` (`2.8.0`, `GPL-2.0-only`) and `Suricata` (`8.0.3`, `GPL-2.0-only`):** Used as a separate Python library (`scapy` imported in the sensor) and a separate host process (`Suricata` writing `/var/log/suricata/eve.json`). We did **not** copy or modify their source code.
+- **`psycopg2-binary` (`LGPL-3.0-or-later WITH OpenSSL exception` per `licenses_full.csv`):** Used via normal dynamic Python `import` in backend services.
+- **`scipy` (`1.18.1` in `~/nids-venv`, transitive dependency of `scikit-learn` and `shap`):** Core package is `BSD-3-Clause`, and its prebuilt wheel bundles `libgfortran` under `GPL-3.0-or-later WITH GCC-exception-3.1` (per `licenses_full.csv`).
+- **`hping3` and `iptables` (`GPL-2.0-only`):** Pending operator check (`pi_enforcer.py` `iptables` integration was tested with mocked unit tests only; no Raspberry Pi hardware was available).
