@@ -1,4 +1,4 @@
-import hashlib, hmac, html, importlib.util, ipaddress, json, os, re, secrets, smtplib, sys, threading, time, urllib.request
+import hashlib, hmac, html, importlib.util, ipaddress, json, os, secrets, smtplib, sys, threading, time, urllib.request
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from functools import wraps
@@ -1933,28 +1933,6 @@ def unblock(bid):
         )
         db().commit()
         return jsonify(ok=True, status="pending_apply", pending_action="unblock")
-
-
-@app.post("/blocked-ips/<int:bid>/request-unblock")
-@auth_required()
-def request_unblock(bid):
-    uid = current_uid()
-    note = str((request.get_json(silent=True) or {}).get("note", "")).strip()[:500]
-    cur = query(
-        """UPDATE blocked_ips SET status='unblock_requested',
-           unblock_note=%s, unblock_requested_by=%s, unblock_requested_at=%s
-           WHERE id=%s AND owner_user_id=%s AND status='active'""",
-        (note, g.user["username"], now_iso(), bid, uid))
-    db().commit()
-    if cur.rowcount == 0:
-        return jsonify(error="Block not found or not active"), 404
-    return jsonify(ok=True)
-
-
-@app.post("/blocked-ips/<int:bid>/approve-unblock")
-@auth_required()
-def approve_unblock(bid):
-    return unblock(bid)
 
 
 @app.get("/sensor/blocked-ips")

@@ -26,6 +26,7 @@ services:
     depends_on:
       - auth
       - alert
+      - analytics
       - frontend
 
   frontend:
@@ -68,7 +69,6 @@ services:
       - SMTP_USER=${SMTP_USER}
       - SMTP_APP_PASSWORD=${SMTP_APP_PASSWORD}
       - FRONTEND_URL=${FRONTEND_URL}
-      - ALERT_EMAIL_TO=${ALERT_EMAIL_TO:-}
       - EMAIL_COOLDOWN=${EMAIL_COOLDOWN:-300}
     volumes:
       - ../MachineLearningCVE/selected_features_model.pkl:/app/models/selected_features_model.pkl:ro

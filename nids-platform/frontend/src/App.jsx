@@ -13,7 +13,6 @@ import Analytics from './pages/Analytics';
 import ModelPerformance from './pages/ModelPerformance';
 import Assistant from './pages/Assistant';
 import SecurityChat from './pages/SecurityChat';
-import Placeholder from './pages/Placeholder';
 import Landing from './pages/Landing';
 import Settings from './pages/Settings';
 import Help from './pages/Help';
@@ -53,7 +52,6 @@ export default function App() {
             <Route path="/chat" element={<SecurityChat />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/help" element={<Help />} />
-            <Route path="/admin" element={<Placeholder title="Admin" note="User and role management arrive in Phase 7." />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>

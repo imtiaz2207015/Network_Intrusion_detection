@@ -19,7 +19,7 @@ JWT_SECRET = "test-jwt-secret-for-pytest-only-0123456789"
 SENSOR_KEY = "test-sensor-key"
 os.environ.update(
     JWT_SECRET=JWT_SECRET, SENSOR_KEY=SENSOR_KEY, GOOGLE_CLIENT_ID="",
-    SMTP_USER="", SMTP_APP_PASSWORD="", ALERT_EMAIL_TO="",
+    SMTP_USER="", SMTP_APP_PASSWORD="",
     FRONTEND_URL="http://localhost:8088", SENSOR_TZ="Asia/Dhaka",
     TEST_AUTO_VERIFY="true",
 )

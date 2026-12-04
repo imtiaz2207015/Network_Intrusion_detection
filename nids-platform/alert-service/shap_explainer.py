@@ -66,10 +66,6 @@ def is_ready():
     return _MODEL is not None and _EXPLAINER is not None and bool(_FEATURES)
 
 
-def get_features():
-    return list(_FEATURES)
-
-
 def _is_normal_class(cls_val):
     if isinstance(cls_val, (int, float)) and not isinstance(cls_val, bool):
         return int(cls_val) == 0
