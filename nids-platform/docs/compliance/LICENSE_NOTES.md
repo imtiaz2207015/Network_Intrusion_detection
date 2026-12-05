@@ -12,19 +12,19 @@
 - **GPL packages/tools found:** `4` (`scapy`, `Suricata`, `hping3`, `iptables`), plus `1` wheel-bundled GCC runtime library (`libgfortran` inside `scipy` wheels under `GPL-3.0-or-later WITH GCC-exception-3.1`)
 - **LGPL packages found:** `1` (`psycopg2-binary`)
 - **MPL-2.0 packages found:** `4` (`certifi`, `tqdm`, `lightningcss`, `lightningcss-win32-x64-msvc`)
-- **Other non-permissive / source-available / commercial-tier items:** `2` (`nmap` under `NPSL-0.95`; `Docker Desktop` under `Docker Subscription Service Agreement`)
+- **Other non-permissive / source-available / commercial-tier items:** `2` (`nmap` under `NPSL-0.95`; earlier Windows snapshot used `Docker Desktop` under `Docker Subscription Service Agreement`, while Ubuntu 26.04 host uses `Docker Engine` under `Apache-2.0`)
 
 ---
 
 ## 1. Strong Copyleft (GPL)
 
-### 1.1 `scapy` (`2.8.0` in `.venv-test`; installed in sensor image)
-- **License (from metadata):** `GPL-2.0-only` (verified via `.venv-test` `importlib.metadata` `License-Expression` and system Python `2.7.0` `License` / `Classifier`).
+### 1.1 `scapy` (`2.8.0` in `~/nids-venv`; installed in sensor image)
+- **License (from metadata):** `GPL-2.0-only` (verified via `~/nids-venv` `pip show` / `importlib.metadata` `License-Expression`).
 - **What it is:** Python packet manipulation and network sniffing library.
 - **How this project uses it:** **Imported / linked directly** in the sensor container (`MachineLearningCVE/Dockerfile.sensor` installs `scapy` via `pip`, and `live_feature_extractor.py` imports it in-process to capture live packets and compute flow features). It is **not** installed in `auth-service`, `alert-service`, `analytics-service`, or `frontend`.
 - **Factual license obligations:** Under GPL-2.0-only, if a work incorporating or derived from Scapy is distributed to third parties, the complete corresponding source code of that distributed work must be made available under GPL-2.0-only along with the license text and copyright notices. Internal/private execution without distribution does not trigger source-distribution obligations under GPL-2.0.
 
-### 1.2 `Suricata` (Host system tool)
+### 1.2 `Suricata` (`8.0.3`, `69,637` rules, host system tool)
 - **License (official source):** `GPL-2.0-only` (verified via https://suricata.io/about/).
 - **What it is:** Open-source network IDS/IPS engine maintained by the Open Information Security Foundation (OISF).
 - **How this project uses it:** **Executed as a separate host process.** SentinelIQ does not link against Suricata source code or binaries; the sensor container mounts `/var/log/suricata` read-only and reads `eve.json` output via `suricata_forwarder.py`.
@@ -53,7 +53,7 @@
 ## 2. Lesser Copyleft (LGPL)
 
 ### 2.1 `psycopg2-binary` (`2.9.13`)
-- **License (from metadata):** `LGPL with exceptions` (`LGPL-3.0-or-later` with OpenSSL linking exception; verified via `importlib.metadata` in `alert-service`, `auth-service`, `analytics-service`, and `.venv-test`).
+- **License (from metadata):** `LGPL with exceptions` (`LGPL-3.0-or-later` with OpenSSL linking exception; verified via `importlib.metadata` in `alert-service`, `auth-service`, `analytics-service`, and `~/nids-venv` / tests).
 - **What it is:** Precompiled PostgreSQL database adapter for Python (bundles `libpq` and OpenSSL binaries in the wheel).
 - **How this project uses it:** **Imported / dynamically loaded** as a Python extension module by `auth-service`, `alert-service`, `analytics-service`, and `tests`.
 - **Factual license obligations:** Under LGPL-3.0, if distributed, users must receive copyright/LGPL notices, any modifications to `psycopg2` itself must be released under LGPL-3.0, and recipients must be able to relink or replace the LGPL library (which standard Python package installation / dynamic import supports).
@@ -62,8 +62,8 @@
 
 ## 3. Weak File-Level Copyleft (MPL-2.0)
 
-### 3.1 `certifi` (`2026.11.20` in containers; `2026.7.22` in `.venv-test`)
-- **License (from metadata):** `MPL-2.0` (verified via `importlib.metadata` in `alert-service`, `auth-service`, and `.venv-test`).
+### 3.1 `certifi` (`2026.11.20` in containers; `2026.7.22` in `~/nids-venv` / earlier snapshot)
+- **License (from metadata):** `MPL-2.0` (verified via `importlib.metadata` in `alert-service`, `auth-service`, and `~/nids-venv`).
 - **What it is:** Curated root CA certificate bundle extracted from Mozilla.
 - **How this project uses it:** **Transitive runtime dependency** imported via `requests`. Unmodified.
 - **Factual license obligations:** MPL-2.0 is file-level weak copyleft: unmodified MPL-2.0 files may be combined with code under other licenses; only modifications to the MPL-2.0-covered files themselves must be disclosed under MPL-2.0, and the MPL-2.0 license notice must be retained.
@@ -74,7 +74,7 @@
 - **How this project uses it:** **Transitive runtime dependency** of `shap` in `alert-service`. Unmodified.
 - **Factual license obligations:** File-level weak copyleft for MPL-2.0-covered files (and MIT attribution for MIT-covered files). Unmodified use requires retaining copyright and license notices; any edits to MPL-2.0 files must be shared under MPL-2.0.
 
-### 3.3 `lightningcss` (`1.33.0`) & `lightningcss-win32-x64-msvc` (`1.33.0`)
+### 3.3 `lightningcss` (`1.33.0`) & `lightningcss-win32-x64-msvc` (`1.33.0`, from an earlier Windows build snapshot, not present on the Ubuntu host)
 - **License (from metadata):** `MPL-2.0` (verified via `frontend/node_modules/lightningcss/package.json` and `frontend/node_modules/lightningcss-win32-x64-msvc/package.json`).
 - **What it is:** Fast CSS parser, transformer, and minifier written in Rust.
 - **How this project uses it:** **Transitive build-time tool** invoked by `vite` during `npm run build`. Its binary is **not** shipped into the compiled frontend bundle served by Nginx.
@@ -84,14 +84,14 @@
 
 ## 4. Other Non-Permissive / Source-Available / Commercial-Tier Items
 
-### 4.1 `nmap` (Host / testing tool)
+### 4.1 `nmap` (`7.99` via Termux on phone)
 - **License (official source):** `NPSL-0.95` (Nmap Public Source License, verified via https://nmap.org/npsl/).
 - **What it is:** Network discovery and security auditing scanner.
 - **How this project uses it:** **Executed as a separate external CLI tool** during lab validation to simulate port scans. It is not bundled, embedded, or redistributed with SentinelIQ.
 - **Factual license obligations:** NPSL is a custom source-available license derived from GPLv2 that prohibits embedding or redistributing Nmap inside proprietary commercial software/hardware without an Nmap OEM license. Standalone end-user execution for testing is permitted.
 
-### 4.2 `Docker Desktop` (`29.8.1` on development host)
-- **License (official source):** `Docker Subscription Service Agreement` (verified via https://docs.docker.com/subscription/desktop-license/).
-- **What it is:** Desktop application packaging Docker Engine, CLI, and Compose on Windows/macOS.
-- **How this project uses it:** **Host development runtime** used to run `docker-compose.yml` locally.
-- **Factual license obligations:** Free for personal use, education (such as KUET coursework), non-commercial open-source projects, and small businesses (<250 employees and <\$10M annual revenue); larger commercial enterprises require a paid subscription. On Linux servers, `Docker Engine` alone is licensed under `Apache-2.0`.
+### 4.2 `Docker Engine` (`29.10.1` on Ubuntu 26.04 host) / `Docker Desktop` (earlier Windows snapshot)
+- **License (official source):** `Apache-2.0` for `Docker Engine` on Linux (`Ubuntu 26.04` host); `Docker Subscription Service Agreement` applies only to `Docker Desktop` (`29.8.1` in an earlier Windows host snapshot, verified via https://docs.docker.com/subscription/desktop-license/).
+- **What it is:** Container runtime and Compose engine used to run `docker-compose.yml` locally.
+- **How this project uses it:** **Host container runtime** on Ubuntu 26.04 (`Docker Engine 29.10.1`).
+- **Factual license obligations:** `Docker Engine` on Linux is licensed under `Apache-2.0`. (For earlier Windows/macOS `Docker Desktop` use, personal/educational coursework is covered under the free tier; larger commercial enterprises require a paid subscription.)
