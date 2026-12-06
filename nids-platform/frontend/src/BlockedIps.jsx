@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { usePolling, plainName } from './utils';
 import { alertsApi } from './api';
 import { useAuth } from './AuthContext';
-import { formatTimeParts, formatAbsoluteTime } from './format';
+import { formatTimeParts, formatAbsoluteTime, parseTimeMs } from './format';
 
 const LIVE_STATUSES = new Set(['active', 'unblock_requested', 'pending_apply']);
 
@@ -129,10 +129,20 @@ export function useBlockedIps() {
     return () => clearInterval(id);
   }, [hasActive]);
 
-  // Compute live seconds_left for each row
+  // Compute live seconds remaining directly from expires_at (UTC ISO with 'Z')
   const computedRows = useMemo(() => {
     return rows.map((r) => {
-      if (!isCurrentlyBlocked(r.status) || r.seconds_left === null || r.seconds_left === undefined) {
+      if (!isCurrentlyBlocked(r.status)) {
+        return { ...r, liveSeconds: null };
+      }
+      if (r.expires_at !== null && r.expires_at !== undefined && r.expires_at !== '') {
+        const expMs = parseTimeMs(r.expires_at);
+        if (!isNaN(expMs)) {
+          const left = Math.max(0, Math.floor((expMs - nowMs) / 1000));
+          return { ...r, liveSeconds: left };
+        }
+      }
+      if (r.seconds_left === null || r.seconds_left === undefined) {
         return { ...r, liveSeconds: null };
       }
       const elapsed = Math.max(0, Math.floor((nowMs - (r._syncedAt || nowMs)) / 1000));
@@ -189,7 +199,7 @@ export function useBlockedIps() {
   async function unblockIp(row) {
     setToastErr('');
     const snapshot = rows;
-    const nowStr = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const nowStr = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     // Optimistic update
     setRows((prev) =>
       prev.map((r) =>
@@ -534,7 +544,10 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
                             {pendingBadgeLabel(r)}
                           </span>
                         ) : (
-                          <span className={'blk-countdown mono' + (isExpired ? ' expired' : '')}>
+                          <span
+                            className={'blk-countdown mono' + (isExpired ? ' expired' : '')}
+                            title={r.expires_at ? `Expires ${formatAbsoluteTime(r.expires_at)}` : undefined}
+                          >
                             {leftStr}
                           </span>
                         )}

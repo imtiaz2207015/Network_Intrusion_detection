@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useBlockedIps, formatRemaining, parseReasonDisplay, formatBlockActor, isPendingApply, pendingBadgeLabel } from '../BlockedIps';
-import { formatTimeParts, formatAbsoluteTime } from '../format';
+import { formatTimeParts, formatAbsoluteTime, parseTimeMs } from '../format';
 import { useAuth } from '../AuthContext';
 import { Skeleton, ErrorBox, Empty } from '../ui';
 
@@ -40,9 +40,12 @@ export default function BlockedIps() {
 
   const sortedHistory = useMemo(() => {
     return [...historyList].sort((a, b) => {
-      const ta = String(a.resolved_at || a.blocked_at || '');
-      const tb = String(b.resolved_at || b.blocked_at || '');
-      if (ta !== tb) return tb.localeCompare(ta);
+      const ta = parseTimeMs(a.resolved_at || a.blocked_at);
+      const tb = parseTimeMs(b.resolved_at || b.blocked_at);
+      const aOk = !isNaN(ta);
+      const bOk = !isNaN(tb);
+      if (aOk && bOk && ta !== tb) return tb - ta;
+      if (aOk !== bOk) return bOk ? 1 : -1;
       return (Number(b.id) || 0) - (Number(a.id) || 0);
     });
   }, [historyList]);
@@ -182,7 +185,10 @@ export default function BlockedIps() {
                                 {pendingBadgeLabel(r)}
                               </span>
                             ) : (
-                              <span className={'blk-countdown mono' + (isExpired ? ' expired' : '')}>
+                              <span
+                                className={'blk-countdown mono' + (isExpired ? ' expired' : '')}
+                                title={r.expires_at ? `Expires ${formatAbsoluteTime(r.expires_at)}` : undefined}
+                              >
                                 {leftStr}
                               </span>
                             )}
@@ -222,7 +228,10 @@ export default function BlockedIps() {
                             {pendingBadgeLabel(r)}
                           </span>
                         ) : (
-                          <span className={'blk-countdown mono' + (isExpired ? ' expired' : '')}>
+                          <span
+                            className={'blk-countdown mono' + (isExpired ? ' expired' : '')}
+                            title={r.expires_at ? `Expires ${formatAbsoluteTime(r.expires_at)}` : undefined}
+                          >
                             {leftStr}
                           </span>
                         )}

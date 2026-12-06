@@ -90,8 +90,9 @@ export function timeAgo(t) {
 
 export function formatAbsoluteTime(t) {
   if (!t) return '—';
-  const d = new Date(String(t).trim().replace(' ', 'T'));
-  if (isNaN(d)) return String(t);
+  const ms = parseTimeMs(t);
+  if (isNaN(ms)) return String(t);
+  const d = new Date(ms);
   const month = MONTHS[d.getMonth()];
   const day = d.getDate();
   const year = d.getFullYear();
@@ -100,9 +101,9 @@ export function formatAbsoluteTime(t) {
 
 export function formatTimeParts(t) {
   if (!t) return { date: '—', clock: '—', age: '' };
-  const d = new Date(String(t).trim().replace(' ', 'T'));
   const ms = parseTimeMs(t);
-  if (isNaN(d) || isNaN(ms)) return { date: String(t), clock: String(t), age: '' };
+  if (isNaN(ms)) return { date: String(t), clock: String(t), age: '' };
+  const d = new Date(ms);
   const month = MONTHS[d.getMonth()];
   const day = d.getDate();
   const clock = formatClock(d.getHours(), d.getMinutes());
@@ -116,9 +117,9 @@ export function formatTimeParts(t) {
 
 export function formatTimestamp(t) {
   if (!t) return '—';
-  const d = new Date(String(t).trim().replace(' ', 'T'));
   const ms = parseTimeMs(t);
-  if (isNaN(d) || isNaN(ms)) return String(t);
+  if (isNaN(ms)) return String(t);
+  const d = new Date(ms);
 
   const clock = formatClock(d.getHours(), d.getMinutes());
   const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
