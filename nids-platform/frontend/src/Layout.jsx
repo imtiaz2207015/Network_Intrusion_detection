@@ -334,9 +334,6 @@ export default function Layout() {
           <div className="topbar-right">
             <SensorBadge />
             <ThemeToggle />
-            <Link to="/settings" className="topbar-account" aria-label="Account settings" title={`Account settings (${user.username})`}>
-              <UserAvatar user={user} className="avatar topbar-avatar" />
-            </Link>
           </div>
         </header>
 
