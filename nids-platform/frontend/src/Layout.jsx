@@ -336,7 +336,6 @@ export default function Layout() {
             <ThemeToggle />
             <Link to="/settings" className="topbar-account" aria-label="Account settings" title={`Account settings (${user.username})`}>
               <UserAvatar user={user} className="avatar topbar-avatar" />
-              <span className="topbar-uname">{user.username}</span>
             </Link>
           </div>
         </header>
