@@ -52,3 +52,11 @@ sudo systemctl status suricata-forwarder.service
 sudo journalctl -u suricata-forwarder.service -f
 ```
 
+
+## Lab Testing Scripts (Defensive Use Only)
+The helper scripts in MachineLearningCVE/ (lood_attack.py, simulate_bruteforce.py, and spoof_scan.py) are strictly for controlled testing against your own lab devices on an isolated network. Do not run them against any external, departmental, or unauthorised systems.
+
+## Authorship & Third-Party Compliance
+- See [AUTHORS.md](AUTHORS.md) for team member contributions and code ownership.
+- See 
+ids-platform/docs/compliance/ for the verified third-party library licence inventory, CICIDS2017/ET Open data source declaration, and copyleft notes.
