@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { alertsApi } from '../api';
 import { useAuth } from '../AuthContext';
-import { severity as sevOf, plainName } from '../utils';
+import { severity as sevOf, plainName, parseAlertTimeMs, groupRepeatedAlerts } from '../utils';
 import { formatTimeParts, formatAbsoluteTime } from '../format';
 import { Skeleton, Empty, SeverityBadge } from '../ui';
 import '../assistant.css';
@@ -20,6 +20,14 @@ function splitVerdict(text = '') {
 }
 
 function dayKey(t = '') {
+  const ms = parseAlertTimeMs(t);
+  if (!isNaN(ms)) {
+    const d = new Date(ms);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${dd}`;
+  }
   return String(t || '').slice(0, 10);
 }
 
@@ -35,17 +43,22 @@ function dayLabel(key) {
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-function groupByDay(alerts) {
-  const sorted = [...alerts].sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')));
+function groupByDay(burstGroups) {
+  const sorted = [...burstGroups].sort((a, b) => {
+    const ma = parseAlertTimeMs(a.primary?.time);
+    const mb = parseAlertTimeMs(b.primary?.time);
+    if (!isNaN(ma) && !isNaN(mb) && ma !== mb) return mb - ma;
+    return String(b.primary?.time || '').localeCompare(String(a.primary?.time || ''));
+  });
   const groups = [];
-  for (const a of sorted) {
-    const key = dayKey(a.time);
+  for (const grp of sorted) {
+    const key = dayKey(grp.primary?.time);
     let g = groups[groups.length - 1];
     if (!g || g.key !== key) {
       g = { key, label: dayLabel(key), items: [] };
       groups.push(g);
     }
-    g.items.push(a);
+    g.items.push(grp);
   }
   return groups;
 }
@@ -70,6 +83,7 @@ export default function Assistant() {
   const handledAlertRef = useRef(null);
   const [alerts, setAlerts] = useState([]);
   const [sel, setSel] = useState(null);
+  const [selCount, setSelCount] = useState(1);
   const [res, setRes] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -133,7 +147,17 @@ export default function Assistant() {
     });
   }, [alerts, sevFilter, query]);
 
-  const groups = useMemo(() => groupByDay(filteredAlerts), [filteredAlerts]);
+  const burstGroups = useMemo(() => {
+    const sorted = [...filteredAlerts].sort((a, b) => {
+      const ma = parseAlertTimeMs(a.time);
+      const mb = parseAlertTimeMs(b.time);
+      if (!isNaN(ma) && !isNaN(mb) && ma !== mb) return mb - ma;
+      return String(b.time || '').localeCompare(String(a.time || ''));
+    });
+    return groupRepeatedAlerts(sorted);
+  }, [filteredAlerts]);
+
+  const groups = useMemo(() => groupByDay(burstGroups), [burstGroups]);
 
   useEffect(() => {
     if (!sel) return;
@@ -165,8 +189,9 @@ export default function Assistant() {
     }
   }
 
-  function open(a) {
+  function open(a, count = 1) {
     setSel(a);
+    setSelCount(count);
     setRes(null);
     setError('');
     explainFor(a, false);
@@ -175,6 +200,7 @@ export default function Assistant() {
   function close() {
     reqId.current++;
     setSel(null);
+    setSelCount(1);
     setRes(null);
     setBusy(false);
     setError('');
@@ -192,7 +218,14 @@ export default function Assistant() {
         <div className="as-top">
           <SeverityBadge level={sev} />
           <div>
-            <h2>{plainName(sel.type, sel)}</h2>
+            <h2>
+              {plainName(sel.type, sel)}
+              {selCount > 1 && (
+                <span className="alerts-group-badge mono" style={{ marginLeft: 8 }} title={`${selCount} repeated alerts grouped within 10 minutes`}>
+                  ×{selCount}
+                </span>
+              )}
+            </h2>
             {plainName(sel.type, sel).toLowerCase() !== String(sel.type || '').toLowerCase() && (
               <span className="alert-tech-sub">{sel.type}</span>
             )}
@@ -278,7 +311,7 @@ export default function Assistant() {
           <h2>AI Incident Assistant</h2>
         </div>
         <div className="as-header-meta mono">
-          <span>{filteredAlerts.length} {filteredAlerts.length === 1 ? 'alert' : 'alerts'}</span>
+          <span>{burstGroups.length} {burstGroups.length === 1 ? 'alert' : 'alerts'}</span>
           <span>{groups.length} {groups.length === 1 ? 'day' : 'days'}</span>
         </div>
       </div>
@@ -373,18 +406,30 @@ export default function Assistant() {
 
               {!isClosed && (
                 <div className="as-day-list">
-                  {g.items.map((a) => {
+                  {g.items.map((grp) => {
+                    const a = grp.primary;
+                    const count = grp.items.length;
                     const s = sevOf(a.type);
                     const friendly = plainName(a.type, a);
                     const showTech = friendly.toLowerCase() !== String(a.type || '').toLowerCase();
                     const tp = formatTimeParts(a.time);
                     return (
-                      <div key={a.id} className="as-row" onClick={() => open(a)}>
+                      <div key={grp.key} className="as-row" onClick={() => open(a, count)}>
                         <div className="as-r-sev">
                           <SeverityBadge level={s} />
                         </div>
                         <div className="as-r-attack">
-                          <b className="alert-plain-title">{friendly}</b>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <b className="alert-plain-title">{friendly}</b>
+                            {count > 1 && (
+                              <span
+                                className="alerts-group-badge mono"
+                                title={`${count} repeated alerts grouped within 10 minutes`}
+                              >
+                                ×{count}
+                              </span>
+                            )}
+                          </div>
                           {showTech && <span className="alert-tech-sub">{a.type}</span>}
                         </div>
                         <div className="as-r-ip mono">
@@ -397,7 +442,7 @@ export default function Assistant() {
                         <button
                           type="button"
                           className="as-btn sm as-explain-btn"
-                          onClick={(e) => { e.stopPropagation(); open(a); }}
+                          onClick={(e) => { e.stopPropagation(); open(a, count); }}
                         >
                           Explain
                         </button>

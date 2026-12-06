@@ -325,3 +325,43 @@ export function consumeNextPath(search = '') {
   } catch { /* ignore */ }
   return sanitizeNextPath(qNext || saved || '/');
 }
+
+export const GROUP_WINDOW_MS = 10 * 60 * 1000;
+
+export function groupRepeatedAlerts(list) {
+  const groups = [];
+  for (const a of list) {
+    const sigKey = String(a.signature || a.type || '').trim().toLowerCase();
+    const srcKey = String(a.src || '').trim();
+    const dstKey = String(a.dst || '').trim();
+    const tMs = parseAlertTimeMs(a.time);
+
+    let matched = null;
+    for (const g of groups) {
+      if (g.sigKey === sigKey && g.srcKey === srcKey && g.dstKey === dstKey) {
+        if (isNaN(tMs) || isNaN(g.anchorMs) || Math.abs(g.anchorMs - tMs) <= GROUP_WINDOW_MS) {
+          matched = g;
+          break;
+        }
+      }
+    }
+    if (matched) {
+      matched.items.push(a);
+      if (!isNaN(tMs) && (isNaN(matched.anchorMs) || tMs > matched.anchorMs)) {
+        matched.primary = a;
+        matched.anchorMs = tMs;
+      }
+    } else {
+      groups.push({
+        key: `grp-${a.id}`,
+        primary: a,
+        items: [a],
+        sigKey,
+        srcKey,
+        dstKey,
+        anchorMs: tMs,
+      });
+    }
+  }
+  return groups;
+}
