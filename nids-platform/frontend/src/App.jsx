@@ -10,7 +10,6 @@ import Dashboard from './pages/Dashboard';
 import Alerts from './pages/Alerts';
 import BlockedIps from './pages/BlockedIps';
 import Analytics from './pages/Analytics';
-import ModelPerformance from './pages/ModelPerformance';
 import Assistant from './pages/Assistant';
 import SecurityChat from './pages/SecurityChat';
 import Landing from './pages/Landing';
@@ -47,7 +46,6 @@ export default function App() {
             <Route path="/alerts" element={<Alerts />} />
             <Route path="/blocked" element={<BlockedIps />} />
             <Route path="/analytics" element={<Analytics />} />
-            <Route path="/models" element={<ModelPerformance />} />
             <Route path="/assistant" element={<Assistant />} />
             <Route path="/chat" element={<SecurityChat />} />
             <Route path="/settings" element={<Settings />} />

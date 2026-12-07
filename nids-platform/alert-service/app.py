@@ -130,7 +130,28 @@ _legacy_migrated = False
 
 
 def now_iso():
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def to_utc_iso_z(val):
+    if val is None or val == "":
+        return None
+    if isinstance(val, (int, float)):
+        return datetime.fromtimestamp(float(val), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    s = str(val).strip()
+    if not s:
+        return None
+    if s.endswith("Z") or s.endswith("z"):
+        return s[:-1] + "Z"
+    if " " in s and "T" not in s:
+        s = s.replace(" ", "T", 1)
+    try:
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(timezone.utc)
+        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return s
 
 
 def hash_sensor_key(raw_key):
@@ -1634,7 +1655,7 @@ def is_sensor_currently_online(uid, now_ts=None):
 def enqueue_firewall_command(uid, sid, blocked_ip_id, ip, action, target_status, now_ts=None):
     """Enqueues an ordered pending_apply command (action='block'|'unblock') for pi_enforcer."""
     ts = time.time() if now_ts is None else float(now_ts)
-    ts_iso = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    ts_iso = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     row = query(
         """INSERT INTO firewall_commands(
              owner_user_id, sensor_id, blocked_ip_id, ip, action, target_status, status, created_at, created_ts
@@ -1649,7 +1670,7 @@ def cleanup_stale_pending_commands(uid=None, now_ts=None):
     """Clears/expires pending_apply commands that have sat unapplied for longer than PENDING_COMMAND_TTL_SECONDS."""
     now = time.time() if now_ts is None else float(now_ts)
     cutoff = now - PENDING_COMMAND_TTL_SECONDS
-    now_str = datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    now_str = datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if uid is not None:
         stale = query(
             """SELECT id, blocked_ip_id, target_status FROM firewall_commands
@@ -1684,7 +1705,7 @@ def cleanup_stale_pending_commands(uid=None, now_ts=None):
 
 def expire_blocks(uid=None, now_ts=None):
     now = time.time() if now_ts is None else float(now_ts)
-    now_str = datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    now_str = datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     cleanup_stale_pending_commands(uid=uid, now_ts=now)
 
     if uid is not None:
@@ -1861,7 +1882,11 @@ def block_ip():
         db().rollback()
         return jsonify(error="This IP is already blocked"), 409
     out = dict(row)
-    out["seconds_left"] = (minutes * 60) if expires_at is not None else None
+    out["blocked_at"] = to_utc_iso_z(out.get("blocked_at"))
+    out["resolved_at"] = to_utc_iso_z(out.get("resolved_at"))
+    raw_exp = out.get("expires_at")
+    out["expires_at"] = to_utc_iso_z(raw_exp)
+    out["seconds_left"] = (minutes * 60) if raw_exp is not None else None
     return jsonify(out), 201
 
 
@@ -1884,10 +1909,14 @@ def list_blocked_ips():
         if r.get("resolved_by"):
             is_sys_res = str(r["resolved_by"]).lower() in ("auto", "system")
             r["resolved_by"] = "system" if is_sys_res else uname
-        if r["status"] in LIVE_STATUSES and r.get("expires_at"):
-            r["seconds_left"] = max(0, int(r["expires_at"] - now))
+        r["blocked_at"] = to_utc_iso_z(r.get("blocked_at"))
+        r["resolved_at"] = to_utc_iso_z(r.get("resolved_at"))
+        raw_exp = r.get("expires_at")
+        if r["status"] in LIVE_STATUSES and raw_exp is not None:
+            r["seconds_left"] = max(0, int(float(raw_exp) - now))
         else:
             r["seconds_left"] = None
+        r["expires_at"] = to_utc_iso_z(raw_exp)
         out.append(r)
     return jsonify(blocked=out)
 
@@ -2162,8 +2191,8 @@ def _compute_auto_block_duration(uid, ip, now_ts):
     - Otherwise -> AUTO_BLOCK_FIRST_MINUTES (default 60 min)
     """
     now_dt = datetime.fromtimestamp(float(now_ts), tz=timezone.utc)
-    cutoff_24h = (now_dt - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
-    cutoff_7d = (now_dt - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    cutoff_24h = (now_dt - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    cutoff_7d = (now_dt - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     blocks_7d = query(
         "SELECT COUNT(*) AS n FROM blocked_ips WHERE owner_user_id=%s AND ip=%s AND blocked_at >= %s",
@@ -2320,7 +2349,7 @@ def evaluate_auto_block(uid, sid, alert_id, atype, src, now_ts=None):
         )
         return "skipped_duplicate"
 
-    now_str = datetime.fromtimestamp(float(now_ts), tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    now_str = datetime.fromtimestamp(float(now_ts), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     live = query(
         """SELECT COUNT(*) AS n FROM blocked_ips
            WHERE owner_user_id=%s

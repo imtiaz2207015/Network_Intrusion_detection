@@ -7,6 +7,7 @@ import {
   sevColor,
   plainName,
   parseAlertTimeMs,
+  groupRepeatedAlerts,
   getAdvice,
   suggestedSteps,
 } from '../utils';
@@ -21,7 +22,6 @@ import {
 
 const PAGE = 20;
 const TYPES = ['', 'PortScan', 'BruteForce', 'DoS', 'Web Attack', 'Malware', 'UDP Flood', 'ICMP Flood'];
-const GROUP_WINDOW_MS = 10 * 60 * 1000;
 const NEW_BADGE_WINDOW_MS = 24 * 60 * 60 * 1000; // "new" badge only stays highlighted for 24 hours
 
 function isStillRecentNew(status, timeStr) {
@@ -123,40 +123,6 @@ function extractMlInfo(a) {
     features.length > 0;
   if (!isMlTyped) return null;
   return { score: score || '—', features };
-}
-
-function groupRepeatedAlerts(list) {
-  const groups = [];
-  for (const a of list) {
-    const sigKey = String(a.signature || a.type || '').trim().toLowerCase();
-    const srcKey = String(a.src || '').trim();
-    const dstKey = String(a.dst || '').trim();
-    const tMs = parseAlertTimeMs(a.time);
-
-    let matched = null;
-    for (const g of groups) {
-      if (g.sigKey === sigKey && g.srcKey === srcKey && g.dstKey === dstKey) {
-        if (isNaN(tMs) || isNaN(g.anchorMs) || Math.abs(g.anchorMs - tMs) <= GROUP_WINDOW_MS) {
-          matched = g;
-          break;
-        }
-      }
-    }
-    if (matched) {
-      matched.items.push(a);
-    } else {
-      groups.push({
-        key: `grp-${a.id}`,
-        primary: a,
-        items: [a],
-        sigKey,
-        srcKey,
-        dstKey,
-        anchorMs: tMs,
-      });
-    }
-  }
-  return groups;
 }
 
 function CopyIcon() {

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import { api, sensorsApi, alertsApi } from '../api';
 import {
@@ -21,7 +21,6 @@ import { UserAvatar } from '../ui';
 import {
   getPopupLevel,
   setPopupLevel,
-  AlertPopupCard,
 } from '../notify';
 
 const TABS = [
@@ -70,14 +69,6 @@ const POLL_OPTIONS = [
   { value: 30000, label: '30s' },
   { value: 0, label: 'Paused' },
 ];
-
-const PREVIEW_SAMPLE_ALERT = {
-  id: null,
-  type: 'BruteForce',
-  src: '203.0.113.42',
-  dport: '22',
-  relTime: 'just now',
-};
 
 function playSubtleChime() {
   try {
@@ -134,7 +125,6 @@ export default function Settings() {
   const [popupLevel, setPopupLevelState] = useState(getPopupLevel);
   const [soundEnabled, setSoundEnabledState] = useState(getAlertSoundEnabled);
   const [notifSaved, setNotifSaved] = useState('');
-  const [testToastVisible, setTestToastVisible] = useState(false);
   const [copiedField, setCopiedField] = useState('');
 
   // Protection
@@ -152,7 +142,6 @@ export default function Settings() {
   const protMsgTimerRef = useRef(null);
   const notifTimerRef = useRef(null);
   const prefTimerRef = useRef(null);
-  const testToastTimerRef = useRef(null);
 
   const username = meInfo?.username || user?.username || 'User';
   const email = meInfo?.email || user?.email || '';
@@ -385,13 +374,6 @@ export default function Settings() {
     flashSaved(setNotifSaved, notifTimerRef);
   }
 
-  function triggerTestPopup() {
-    setTestToastVisible(true);
-    if (soundEnabled) playSubtleChime();
-    if (testToastTimerRef.current) clearTimeout(testToastTimerRef.current);
-    testToastTimerRef.current = setTimeout(() => setTestToastVisible(false), 5500);
-  }
-
   async function handleRegenerateKey() {
     setRegenBusy(true);
     setSensorErr('');
@@ -536,16 +518,6 @@ export default function Settings() {
     </div>
   );
 
-  const testToastPortal = testToastVisible && createPortal(
-    <div className="st-test-toast-wrap" role="status" aria-live="polite">
-      <AlertPopupCard
-        alert={PREVIEW_SAMPLE_ALERT}
-        onDismiss={() => setTestToastVisible(false)}
-      />
-    </div>,
-    document.body
-  );
-
   return (
     <div className="st-page">
       {/* Page Header */}
@@ -670,23 +642,6 @@ export default function Settings() {
                 Off
               </button>
             </div>
-          </div>
-
-          <div className="card st-preview-card">
-            <div className="st-preview-head">
-              <div>
-                <div className="st-appearance-label">Pop-up preview</div>
-                <p className="st-appearance-sub">Test how incoming alerts look and sound in your browser.</p>
-              </div>
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={triggerTestPopup}
-              >
-                Send test pop-up
-              </button>
-            </div>
-            <AlertPopupCard alert={PREVIEW_SAMPLE_ALERT} preview />
           </div>
         </section>
       )}
@@ -878,9 +833,6 @@ export default function Settings() {
                 Random Forest classifier (23 live flow features · 99.68% test accuracy, 25% training sample) + Suricata &amp; rule signatures.
               </p>
             </div>
-            <Link to="/models" className="btn ghost sm" style={{ justifySelf: 'end' }}>
-              View ML benchmark →
-            </Link>
           </div>
         </section>
       )}
@@ -1143,7 +1095,6 @@ export default function Settings() {
       )}
 
       {regenModal && createPortal(regenModal, document.body)}
-      {testToastPortal}
     </div>
   );
 }
