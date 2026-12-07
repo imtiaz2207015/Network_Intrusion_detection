@@ -18,6 +18,7 @@ services:
       - STATE_PATH=/data/suricata_state.json
       - TRUSTED_IPS=${TRUSTED_IPS:-}
       - ML_MIN_CONF=${ML_MIN_CONF:-0.80}
+      - SNIFF_IFACE=${SNIFF_IFACE:-}
     volumes:
       - sensor_queue:/data
       - /var/log/suricata:/var/log/suricata:ro

@@ -7,35 +7,35 @@ Python,Backend (Python),google-auth,2.63.1,Apache-2.0,Direct,Google OAuth2 ID to
 Python,Backend (Python),requests,2.34.2,Apache-2.0,Direct,HTTP client for LLM API calls (Groq/Anthropic) and service requests,docker exec nids-platform-alert-1 importlib.metadata (License + Classifier)
 Python,Backend (Python),reportlab,5.1.0,BSD,Direct,PDF incident/analytics report generation in analytics-service,docker exec nids-platform-analytics-1 importlib.metadata (License + Classifier)
 Python,Backend (Python),tzdata,2026.6,Apache-2.0,Direct,IANA timezone database for Asia/Dhaka timestamp formatting,docker exec nids-platform-analytics-1 importlib.metadata (License)
-Python,Backend (Python),pytest,9.1.1,MIT,Direct (test),Automated unit and integration test runner,.venv-test importlib.metadata (License-Expression)
-Python,ML/Data,scikit-learn,1.9.1,BSD-3-Clause,Direct,Random Forest and Isolation Forest intrusion detection inference,docker exec nids-platform-alert-1 importlib.metadata (License-Expression)
+Python,Backend (Python),pytest,9.2.0,MIT,Direct (test),Automated unit and integration test runner,~/nids-venv importlib.metadata (License-Expression)
+Python,ML/Data,scikit-learn,1.9.1,BSD-3-Clause,Direct,Random Forest intrusion detection inference (23-feature live sensor),docker exec nids-platform-alert-1 importlib.metadata (License-Expression)
 Python,ML/Data,shap,0.54.1,MIT,Direct,TreeSHAP explainability for ML intrusion alerts,docker exec nids-platform-alert-1 importlib.metadata (License + Classifier)
 Python,ML/Data,joblib,1.6.0,BSD-3-Clause,Direct,Loading serialized scikit-learn model artifacts (.pkl),docker exec nids-platform-alert-1 importlib.metadata (License-Expression)
 Python,ML/Data,numpy,2.5.5,BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0,Direct,Numerical feature vector arrays for ML inference and SHAP,docker exec nids-platform-alert-1 importlib.metadata (License-Expression)
-Python,Security Tools,scapy,2.8.0,GPL-2.0-only,Direct,Live packet sniffing and flow feature extraction in sensor container,.venv-test importlib.metadata (License-Expression); Dockerfile.sensor
+Python,Security Tools,scapy,2.8.0,GPL-2.0-only,Direct,Live packet sniffing and flow feature extraction in sensor container,~/nids-venv importlib.metadata (License-Expression); Dockerfile.sensor
 Python,Backend (Python),blinker,1.9.0,MIT,Transitive,Signal dispatching (dependency of Flask),docker exec nids-platform-alert-1 importlib.metadata (Classifier)
 Python,Backend (Python),certifi,2026.11.20,MPL-2.0,Transitive,Mozilla CA certificate bundle (dependency of requests),docker exec nids-platform-alert-1 importlib.metadata (License + Classifier)
 Python,Backend (Python),cffi,2.1.1,MIT-0,Transitive,C Foreign Function Interface (dependency of cryptography),docker exec nids-platform-auth-1 importlib.metadata (License-Expression)
 Python,Backend (Python),charset-normalizer,3.5.3,MIT,Transitive,Character encoding detection (dependency of requests/reportlab),docker exec nids-platform-alert-1 importlib.metadata (License)
 Python,Backend (Python),click,8.5.1,BSD-3-Clause,Transitive,CLI utilities (dependency of Flask),docker exec nids-platform-alert-1 importlib.metadata (License-Expression)
 Python,ML/Data,cloudpickle,3.1.3,BSD-3-Clause,Transitive,Serialization support (dependency of shap),docker exec nids-platform-alert-1 importlib.metadata (License-Expression)
-Python,Backend (Python),colorama,0.4.6,BSD,Transitive (test),Cross-platform terminal colors on Windows (dependency of pytest),.venv-test importlib.metadata (Classifier)
+Python,Backend (Python),colorama,0.4.6,BSD,Transitive (test),Cross-platform terminal colors on Windows (dependency of pytest),~/nids-venv / .venv-test importlib.metadata (Classifier)
 Python,Backend (Python),cryptography,50.0.2,Apache-2.0 OR BSD-3-Clause,Transitive,Cryptographic primitives (dependency of google-auth/PyJWT),docker exec nids-platform-auth-1 importlib.metadata (License-Expression)
 Python,Backend (Python),idna,3.20,BSD-3-Clause,Transitive,Internationalized Domain Names (dependency of requests),docker exec nids-platform-alert-1 importlib.metadata (License-Expression)
-Python,Backend (Python),iniconfig,2.3.1,MIT,Transitive (test),INI config parser (dependency of pytest),.venv-test importlib.metadata (License-Expression)
+Python,Backend (Python),iniconfig,2.3.1,MIT,Transitive (test),INI config parser (dependency of pytest),~/nids-venv importlib.metadata (License-Expression)
 Python,Backend (Python),itsdangerous,2.2.0,BSD,Transitive,Cryptographic signing for sessions (dependency of Flask),docker exec nids-platform-alert-1 importlib.metadata (Classifier)
 Python,Backend (Python),Jinja2,3.1.6,BSD,Transitive,Template engine (dependency of Flask),docker exec nids-platform-alert-1 importlib.metadata (Classifier)
 Python,Backend (Python),MarkupSafe,3.0.4,BSD-3-Clause,Transitive,HTML/XML escaping (dependency of Jinja2),docker exec nids-platform-alert-1 importlib.metadata (License-Expression)
 Python,ML/Data,narwhals,2.29.0,MIT,Transitive,DataFrame compatibility layer (dependency of shap/pandas ecosystem),docker exec nids-platform-alert-1 importlib.metadata (License-Expression)
 Python,ML/Data,packaging,26.4,Apache-2.0 OR BSD-2-Clause,Transitive,Version parsing utilities (dependency of shap/pytest),docker exec nids-platform-alert-1 importlib.metadata (License-Expression)
-Python,ML/Data,pandas,3.1.1,BSD-3-Clause,Transitive,Tabular data structures (dependency of shap; also used in offline ML training),docker exec nids-platform-alert-1 importlib.metadata (License-Expression)
+Python,ML/Data,pandas,3.1.2,BSD-3-Clause,Transitive,Tabular data structures (dependency of shap; also used in offline ML training),~/nids-venv importlib.metadata (License-Expression)
 Python,Backend (Python),pillow,13.0.0,MIT-CMU,Transitive,Image processing for PDF generation (dependency of reportlab),docker exec nids-platform-analytics-1 importlib.metadata (License-Expression)
 Python,Backend (Python),pip,25.0.1,MIT,Transitive (runtime),Python package installer bundled in base image,docker exec nids-platform-alert-1 importlib.metadata (License + Classifier)
-Python,Backend (Python),pluggy,1.6.0,MIT,Transitive (test),Plugin management (dependency of pytest),.venv-test importlib.metadata (License + Classifier)
+Python,Backend (Python),pluggy,1.6.0,MIT,Transitive (test),Plugin management (dependency of pytest),~/nids-venv importlib.metadata (License + Classifier)
 Python,Backend (Python),pyasn1,0.6.5,BSD-2-Clause,Transitive,ASN.1 types and codecs (dependency of google-auth),docker exec nids-platform-auth-1 importlib.metadata (License)
 Python,Backend (Python),pyasn1_modules,0.4.2,BSD,Transitive,ASN.1 protocol modules (dependency of google-auth),docker exec nids-platform-auth-1 importlib.metadata (License + Classifier)
 Python,Backend (Python),pycparser,3.12,BSD-3-Clause,Transitive,C parser in Python (dependency of cffi),docker exec nids-platform-auth-1 importlib.metadata (License-Expression)
-Python,Backend (Python),Pygments,2.21.0,BSD-2-Clause,Transitive (test),Syntax highlighter for tracebacks (dependency of pytest),.venv-test importlib.metadata (License-Expression)
+Python,Backend (Python),Pygments,2.21.0,BSD-2-Clause,Transitive (test),Syntax highlighter for tracebacks (dependency of pytest),~/nids-venv importlib.metadata (License-Expression)
 Python,ML/Data,python-dateutil,4.0.0,BSD-3-Clause,Transitive,Date parsing utilities (dependency of pandas),docker exec nids-platform-alert-1 importlib.metadata (License-Expression)
 Python,ML/Data,scipy,1.18.1,BSD-3-Clause (wheels bundle libgfortran under GPL-3.0-or-later WITH GCC-exception-3.1),Transitive,Scientific computing routines (dependency of scikit-learn and shap),docker exec nids-platform-alert-1 importlib.metadata (License + Classifier)
 Python,ML/Data,slicer,0.0.8,MIT,Transitive,Tensor/data slicing helper (dependency of shap),docker exec nids-platform-alert-1 importlib.metadata (Classifier)
@@ -84,7 +84,7 @@ Node,Frontend (Node),@jridgewell/trace-mapping,0.3.31,MIT,Transitive,Transitive 
 Node,Frontend (Node),@keyv/bigmap,1.3.1,MIT,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\@keyv\bigmap\package.json
 Node,Frontend (Node),@keyv/serialize,1.1.1,MIT,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\@keyv\serialize\package.json
 Node,Frontend (Node),@oxc-project/types,0.156.0,MIT,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\@oxc-project\types\package.json
-Node,Frontend (Node),@rolldown/binding-win32-x64-msvc,1.2.19,MIT,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\@rolldown\binding-win32-x64-msvc\package.json
+Node,Frontend (Node),@rolldown/binding-win32-x64-msvc,1.2.19,MIT,Transitive,Transitive frontend build/runtime dependency (from an earlier Windows build snapshot; not present on the Ubuntu host),frontend\node_modules\@rolldown\binding-win32-x64-msvc\package.json
 Node,Frontend (Node),@rolldown/pluginutils,1.0.1,MIT,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\@rolldown\pluginutils\package.json
 Node,Frontend (Node),@types/esrecurse,4.3.1,MIT,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\@types\esrecurse\package.json
 Node,Frontend (Node),@types/estree,1.0.9,MIT,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\@types\estree\package.json
@@ -151,7 +151,7 @@ Node,Frontend (Node),json5,2.2.3,MIT,Transitive,Transitive frontend build/runtim
 Node,Frontend (Node),keyv,5.6.0,MIT,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\keyv\package.json
 Node,Frontend (Node),levn,0.4.1,MIT,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\levn\package.json
 Node,Frontend (Node),lightningcss,1.33.0,MPL-2.0,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\lightningcss\package.json
-Node,Frontend (Node),lightningcss-win32-x64-msvc,1.33.0,MPL-2.0,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\lightningcss-win32-x64-msvc\package.json
+Node,Frontend (Node),lightningcss-win32-x64-msvc,1.33.0,MPL-2.0,Transitive,Transitive frontend build/runtime dependency (from an earlier Windows build snapshot; not present on the Ubuntu host),frontend\node_modules\lightningcss-win32-x64-msvc\package.json
 Node,Frontend (Node),locate-path,6.0.0,MIT,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\locate-path\package.json
 Node,Frontend (Node),lru-cache,5.1.1,ISC,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\lru-cache\package.json
 Node,Frontend (Node),minimatch,11.0.9,BlueOak-1.0.0,Transitive,Transitive frontend build/runtime dependency,frontend\node_modules\minimatch\package.json
@@ -201,9 +201,9 @@ Docker/Infrastructure,Infrastructure (Docker/DB/Nginx),node:22-slim,22-slim (Deb
 Docker/Infrastructure,Infrastructure (Docker/DB/Nginx),postgres:16-alpine,PostgreSQL 16.15 (Alpine),PostgreSQL License (PostgreSQL); MIT/GPL/mixed (Alpine),Direct,Relational database for auth_db and alerts_db,https://www.postgresql.org/about/licence/
 Docker/Infrastructure,Infrastructure (Docker/DB/Nginx),nginx:alpine,Nginx 1.31.6 (Alpine),BSD-2-Clause (Nginx); MIT/GPL/mixed (Alpine),Direct,Reverse proxy API gateway and static frontend web server,https://nginx.org/LICENSE
 System Library,Infrastructure (Docker/DB/Nginx),libpcap0.8,Debian apt package,BSD-3-Clause,Direct (container apt),Packet capture C library installed in sensor container for Scapy,https://www.tcpdump.org/license.html
-System Tool,Infrastructure (Docker/DB/Nginx),Docker Engine / Docker Desktop,29.8.1,Apache-2.0 (Engine) / Docker Subscription Service Agreement (Desktop),Direct (Host),Container runtime and Compose orchestration for SentinelIQ services,https://docs.docker.com/subscription/desktop-license/
-System Tool,Security Tools,Suricata,Host installed (version UNVERIFIED on host),GPL-2.0-only,Direct (External tool),Signature-based network IDS engine generating eve.json alerts,https://suricata.io/about/
-System Tool,Security Tools,nmap,Host/test tool (version UNVERIFIED on host),NPSL-0.95 (Nmap Public Source License),Direct (Testing tool),Port-scan and reconnaissance traffic generation for NIDS validation,https://nmap.org/npsl/
+System Tool,Infrastructure (Docker/DB/Nginx),Docker Engine,29.10.1,Apache-2.0,Direct (Host),Container runtime and Compose orchestration for SentinelIQ services (Ubuntu 26.04 host),docker --version
+System Tool,Security Tools,Suricata,8.0.3 (69,637 rules),GPL-2.0-only,Direct (External tool),Signature-based network IDS engine generating eve.json alerts,https://suricata.io/about/; suricata --build-info
+System Tool,Security Tools,nmap,7.99 (Termux -sT test tool),NPSL-0.95 (Nmap Public Source License),Direct (Testing tool),Port-scan and reconnaissance traffic generation for NIDS validation,https://nmap.org/npsl/
 System Tool,Security Tools,hping3,Host/test tool (version UNVERIFIED on host),GPL-2.0-only,Direct (Testing tool),SYN flood / crafted packet generation for DoS detection testing,https://wiki.hping.org/
 System Tool,Security Tools,iptables,Host Linux utility (version UNVERIFIED on host),GPL-2.0-only,Direct (External tool),Linux kernel firewall packet filtering / IP blocking enforcement,https://www.netfilter.org/
 Dataset,Dataset,CICIDS2017,2017 release,UNB CIC Academic/Research Terms (Attribution/Citation Required),Direct,Labeled network flow dataset used for training and evaluating ML models,https://www.unb.ca/cic/datasets/ids-2017.html

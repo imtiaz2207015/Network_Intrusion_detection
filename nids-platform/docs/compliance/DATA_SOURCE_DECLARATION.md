@@ -18,9 +18,9 @@
 | **License / Terms of Use** | UNB CIC Academic & Research Dataset Terms — freely available for research, academic, educational, and redistribution purposes, subject to mandatory attribution and citation of the original publication. |
 
 ### How CICIDS2017 Was Used in SentinelIQ
-1. **Model Training:** The labeled network flow records from CICIDS2017 (covering benign traffic and major attack categories including DoS/DDoS, PortScan, Brute Force, Botnet, Infiltration, and Web Attacks) were preprocessed and used to train SentinelIQ's supervised and unsupervised models (`selected_features_model.pkl`, `multiclass_model.pkl`, `random_forest_model.pkl`, and `isolation_forest_model.pkl`).
+1. **Model Training:** The labeled network flow records from CICIDS2017 (covering benign traffic and major attack categories including DoS/DDoS, PortScan, Brute Force, Botnet, Infiltration, and Web Attacks) were preprocessed (`cleaned_dataset.csv`: 2,827,876 rows) and used to train the deployed 23-feature Random Forest model (`selected_features_model.pkl`) via `train_lowmem.py` on a 25% stratified training sample (706,969 train rows; original `.pkl` files were lost and `selected_features_model.pkl` was retrained from the CSVs on this machine).
 2. **Feature Engineering & Selection:** Flow-level statistical features extracted by CICFlowMeter were analyzed to select a compact feature subset reproducible in real time by the Scapy-based live sensor (`live_feature_extractor.py`).
-3. **Model Evaluation & Explainability:** Held-out test splits from CICIDS2017 were used to compute precision, recall, F1-score, ROC-AUC, and confusion matrices (displayed in the Model Performance dashboard via `frontend/src/modelMetrics.json`), and to initialize TreeSHAP explainability (`alert-service/shap_explainer.py`).
+3. **Model Evaluation & Explainability:** Held-out test splits from CICIDS2017 were used to compute precision, recall, F1-score, ROC-AUC, and confusion matrices (note: `frontend/src/modelMetrics.json` displays an earlier full-dataset 80/20 evaluation, whereas the deployed live sensor model was retrained on the 25% stratified sample: 141,394 test rows, ~99.68% accuracy), and to initialize TreeSHAP explainability (`alert-service/shap_explainer.py`).
 4. **No Raw Dataset Bundling:** The raw CICIDS2017 CSV/PCAP files are **not** bundled into the deployed SentinelIQ web application containers (`auth-service`, `alert-service`, `analytics-service`, `frontend`). Only the trained model weights (`.pkl`) are mounted/loaded for inference.
 
 ### Mandatory Citation
@@ -42,7 +42,7 @@ Per the Canadian Institute for Cybersecurity dataset policy, any report or publi
 | **License / Terms of Use** | Open-source / BSD-style permissive ruleset (Proofpoint ET Open community tier; distinct from the commercial ET Pro subscription) |
 
 ### How ET Open Rules Are Used in SentinelIQ
-1. **Runtime Signature Detection:** The host-installed Suricata IDS engine loads the ET Open ruleset to inspect live network traffic for known attack signatures (e.g., scans, exploits, malware C2, policy violations).
+1. **Runtime Signature Detection:** The host-installed Suricata IDS engine (`8.0.3`, `69,637` rules; configured with interface `wlo1` instead of default `eth0` in `/etc/suricata/suricata.yaml`) loads the ET Open ruleset to inspect live network traffic for known attack signatures. In hotspot testing, Suricata ran normally but produced no new `fast.log` alerts for `nmap -sT` TCP connect scans.
 2. **Decoupled Alert Ingestion:** Suricata writes structured JSON events to `/var/log/suricata/eve.json`. SentinelIQ's sensor container mounts `/var/log/suricata` read-only (`docker-compose.sensor.yml`) and forwards parsed alerts via `suricata_forwarder.py` to `alert-service` for correlation with ML alerts.
 3. **No Ruleset Modification or Redistribution:** SentinelIQ does not redistribute modified copies of the ET Open ruleset in its repository; operators fetch the ruleset directly from the official upstream feed on the sensor host.
 

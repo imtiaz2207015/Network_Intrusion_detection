@@ -751,4 +751,4 @@ if __name__ == "__main__":
         threading.Thread(target=heartbeat_loop, daemon=True).start()
         threading.Thread(target=queue_flush_loop, daemon=True).start()
     print("Starting live capture... (Ctrl+C to stop)")
-    sniff(prn=process_packet, store=False)
+    sniff(iface=os.environ.get("SNIFF_IFACE") or None, prn=process_packet, store=False)

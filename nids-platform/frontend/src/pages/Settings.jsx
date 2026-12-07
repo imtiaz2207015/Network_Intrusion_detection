@@ -830,7 +830,7 @@ export default function Settings() {
             <div className="st-pref-info">
               <div className="st-appearance-label">Detection engine</div>
               <p className="st-appearance-sub">
-                Random Forest classifier (23 live flow features · 99.84% test accuracy) + Suricata &amp; rule signatures.
+                Random Forest classifier (23 live flow features · 99.68% test accuracy, 25% training sample) + Suricata &amp; rule signatures.
               </p>
             </div>
           </div>

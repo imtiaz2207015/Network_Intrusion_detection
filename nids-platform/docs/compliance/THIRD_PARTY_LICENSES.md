@@ -4,7 +4,7 @@
 **Deliverable:** KUET CSE 3200 Third-Party Compliance Inventory  
 **Full Machine-Readable Inventory:** [`licenses_full.csv`](./licenses_full.csv) (209 total entries, including all transitive dependencies)
 
-> **Verification Policy:** Every license below was extracted from installed package metadata (`importlib.metadata` inside running Docker containers and `.venv-test`, or `frontend/node_modules/*/package.json`) or verified from official project websites. Items without verifiable metadata are explicitly marked `UNVERIFIED`.
+> **Verification Policy:** Every license below was extracted from installed package metadata (`importlib.metadata` inside running Docker containers and `~/nids-venv`, or `frontend/node_modules/*/package.json`) or verified from official project websites. Items without verifiable metadata are explicitly marked `UNVERIFIED`.
 
 ---
 
@@ -20,13 +20,13 @@
 | requests | 2.34.2 | Apache-2.0 | HTTP client for LLM API calls (Groq/Anthropic) and service requests | Direct |
 | reportlab | 5.1.0 | BSD | PDF incident/analytics report generation in analytics-service | Direct |
 | tzdata | 2026.6 | Apache-2.0 | IANA timezone database for Asia/Dhaka timestamp formatting | Direct |
-| pytest | 9.1.1 | MIT | Automated unit and integration test runner | Direct (test) |
+| pytest | 9.2.0 | MIT | Automated unit and integration test runner | Direct (test) |
 
 ## ML/Data
 
 | Name | Version | License | Purpose in this project | Direct or transitive |
 | :--- | :--- | :--- | :--- | :--- |
-| scikit-learn | 1.9.1 | BSD-3-Clause | Random Forest and Isolation Forest intrusion detection inference | Direct |
+| scikit-learn | 1.9.1 | BSD-3-Clause | Random Forest intrusion detection inference (23-feature live sensor) | Direct |
 | shap | 0.54.1 | MIT | TreeSHAP explainability for ML intrusion alerts | Direct |
 | joblib | 1.6.0 | BSD-3-Clause | Loading serialized scikit-learn model artifacts (.pkl) | Direct |
 | numpy | 2.5.5 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | Numerical feature vector arrays for ML inference and SHAP | Direct |
@@ -59,15 +59,15 @@
 | postgres:16-alpine | PostgreSQL 16.15 (Alpine) | PostgreSQL License (PostgreSQL); MIT/GPL/mixed (Alpine) | Relational database for auth_db and alerts_db | Direct |
 | nginx:alpine | Nginx 1.31.6 (Alpine) | BSD-2-Clause (Nginx); MIT/GPL/mixed (Alpine) | Reverse proxy API gateway and static frontend web server | Direct |
 | libpcap0.8 | Debian apt package | BSD-3-Clause | Packet capture C library installed in sensor container for Scapy | Direct (container apt) |
-| Docker Engine / Docker Desktop | 29.8.1 | Apache-2.0 (Engine) / Docker Subscription Service Agreement (Desktop) | Container runtime and Compose orchestration for SentinelIQ services | Direct (Host) |
+| Docker Engine | 29.10.1 | Apache-2.0 (Ubuntu 26.04 host) | Container runtime and Compose orchestration for SentinelIQ services | Direct (Host) |
 
 ## Security Tools (Scapy, Suricata, Testing & Rules)
 
 | Name | Version | License | Purpose in this project | Direct or transitive |
 | :--- | :--- | :--- | :--- | :--- |
 | scapy | 2.8.0 | GPL-2.0-only | Live packet sniffing and flow feature extraction in sensor container | Direct |
-| Suricata | Host installed (version UNVERIFIED on host) | GPL-2.0-only | Signature-based network IDS engine generating eve.json alerts | Direct (External tool) |
-| nmap | Host/test tool (version UNVERIFIED on host) | NPSL-0.95 (Nmap Public Source License) | Port-scan and reconnaissance traffic generation for NIDS validation | Direct (Testing tool) |
+| Suricata | 8.0.3 (69,637 rules) | GPL-2.0-only | Signature-based network IDS engine generating eve.json alerts | Direct (External tool) |
+| nmap | 7.99 (Termux `-sT` test tool) | NPSL-0.95 (Nmap Public Source License) | Port-scan and reconnaissance traffic generation for NIDS validation | Direct (Testing tool) |
 | hping3 | Host/test tool (version UNVERIFIED on host) | GPL-2.0-only | SYN flood / crafted packet generation for DoS detection testing | Direct (Testing tool) |
 | iptables | Host Linux utility (version UNVERIFIED on host) | GPL-2.0-only | Linux kernel firewall packet filtering / IP blocking enforcement | Direct (External tool) |
 | Emerging Threats (ET) Open Ruleset | Rolling / suricata-update | BSD-style / Open-Source (Proofpoint ET Open) | Signature-based intrusion detection rules consumed by Suricata | Direct |
@@ -112,7 +112,7 @@ All transitive packages (30 Python + 136 Node = 166 transitive packages) are als
 | MarkupSafe | 3.0.4 | BSD-3-Clause | HTML/XML escaping (dependency of Jinja2) | Transitive |
 | narwhals | 2.29.0 | MIT | DataFrame compatibility layer (dependency of shap/pandas ecosystem) | Transitive |
 | packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | Version parsing utilities (dependency of shap/pytest) | Transitive |
-| pandas | 3.1.1 | BSD-3-Clause | Tabular data structures (dependency of shap; also used in offline ML training) | Transitive |
+| pandas | 3.1.2 | BSD-3-Clause | Tabular data structures (dependency of shap; also used in offline ML training) | Transitive |
 | pillow | 13.0.0 | MIT-CMU | Image processing for PDF generation (dependency of reportlab) | Transitive |
 | pip | 25.0.1 | MIT | Python package installer bundled in base image | Transitive (runtime) |
 | pluggy | 1.6.0 | MIT | Plugin management (dependency of pytest) | Transitive (test) |
@@ -174,7 +174,7 @@ All transitive packages (30 Python + 136 Node = 166 transitive packages) are als
 | @keyv/bigmap | 1.3.1 | MIT | Transitive frontend build/runtime dependency | Transitive |
 | @keyv/serialize | 1.1.1 | MIT | Transitive frontend build/runtime dependency | Transitive |
 | @oxc-project/types | 0.156.0 | MIT | Transitive frontend build/runtime dependency | Transitive |
-| @rolldown/binding-win32-x64-msvc | 1.2.19 | MIT | Transitive frontend build/runtime dependency | Transitive |
+| @rolldown/binding-win32-x64-msvc | 1.2.19 | MIT | Transitive frontend build/runtime dependency (from an earlier Windows build snapshot, not present on the Ubuntu host) | Transitive |
 | @rolldown/pluginutils | 1.0.1 | MIT | Transitive frontend build/runtime dependency | Transitive |
 | @types/esrecurse | 4.3.1 | MIT | Transitive frontend build/runtime dependency | Transitive |
 | @types/estree | 1.0.9 | MIT | Transitive frontend build/runtime dependency | Transitive |
@@ -234,7 +234,7 @@ All transitive packages (30 Python + 136 Node = 166 transitive packages) are als
 | keyv | 5.6.0 | MIT | Transitive frontend build/runtime dependency | Transitive |
 | levn | 0.4.1 | MIT | Transitive frontend build/runtime dependency | Transitive |
 | lightningcss | 1.33.0 | MPL-2.0 | Transitive frontend build/runtime dependency | Transitive |
-| lightningcss-win32-x64-msvc | 1.33.0 | MPL-2.0 | Transitive frontend build/runtime dependency | Transitive |
+| lightningcss-win32-x64-msvc | 1.33.0 | MPL-2.0 | Transitive frontend build/runtime dependency (from an earlier Windows build snapshot, not present on the Ubuntu host) | Transitive |
 | locate-path | 6.0.0 | MIT | Transitive frontend build/runtime dependency | Transitive |
 | lru-cache | 5.1.1 | ISC | Transitive frontend build/runtime dependency | Transitive |
 | minimatch | 11.0.9 | BlueOak-1.0.0 | Transitive frontend build/runtime dependency | Transitive |

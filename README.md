@@ -273,6 +273,31 @@ Run `MachineLearningCVE/pi_enforcer.py` on the Raspberry Pi host (with root priv
 ## Lab Testing Scripts (Defensive Use Only)
 The helper scripts in `MachineLearningCVE/` (`flood_attack.py`, `simulate_bruteforce.py`, and `spoof_scan.py`) are strictly for controlled testing against your own lab devices on an isolated network. Do not run them against any external, departmental, or unauthorised systems.
 
+## Local Linux Laptop Deployment Notes (Added by S. Alam)
+
+## Rebuilding the ML Model
+Trained `.pkl` files are gitignored and **not stored in Git**. To rebuild `MachineLearningCVE/selected_features_model.pkl` from the CICIDS2017 CSVs:
+1. Combine the 8 CICIDS2017 `MachineLearningCVE` CSV files.
+2. Run preprocessing: `python preprocess.py` (produces `cleaned_dataset.csv`).
+3. Train the low-memory model: `python train_lowmem.py` (saves `selected_features_model.pkl`).
+
+> **Memory note:** Full-dataset training was killed by out-of-memory (OOM) on a 5.1 GB RAM laptop, so `train_lowmem.py` uses a **25% stratified training sample** (`706,969` train rows, `141,394` test rows, `60` trees, `max_depth=20`, `min_samples_leaf=3`, `n_jobs=2`, `scikit-learn 1.9.1`).
+> - Held-out CICIDS2017 test results: accuracy `~99.68%`, ATTACK precision `0.98`, recall `~1.00 (rounded; 30 attacks missed)`, `424` false alarms.
+
+
+## Suricata Configuration Note
+- Suricata (`8.0.3`, `69,637` rules) runs on the host and writes JSON logs to `/var/log/suricata/eve.json`, mounted read-only into the sensor container.
+- **Interface match required:** In `/etc/suricata/suricata.yaml`, set the capture interface to match your machine's active interface (e.g., `wlo1` instead of the default `eth0`).
+- Observed limitation: in local hotspot testing, Suricata ran without errors but produced no new `fast.log` alerts for `nmap -sT` TCP connect scans.
+
+## Raspberry Pi Notes (Unverified on Hardware)
+- **Unverified on hardware:** No Raspberry Pi was available during evaluation, so `MachineLearningCVE/pi_enforcer.py` (`iptables`, `DRY_RUN=1` default) was verified only with mocked unit tests, not on real `iptables` or Pi hardware.
+- `MachineLearningCVE/suricata_forwarder.py` is designed to forward `/var/log/suricata/eve.json` events to `/api/ingest/alerts` using `SENSOR_KEY` (unverified on Pi hardware).
+
+## Verification Summary
+- **Sensor unit tests:** `cd MachineLearningCVE && pytest tests -q` → `17 passed, 0 failed` (`5.22 s`, `scapy 2.8.0` in `~/nids-venv`).
+- **Live hotspot test:** Detected real `PortScan` alerts (`[ATTACK - PortScan]`) from a phone running Termux `nmap 7.99` (`nmap -sT`, no root) on a personal hotspot.
+
 ## Authorship & Third-Party Compliance
 - See [`AUTHORS.md`](AUTHORS.md) for team member contributions and code ownership.
 - See [`nids-platform/docs/compliance/`](nids-platform/docs/compliance/THIRD_PARTY_LICENSES.md) for the verified third-party library licence inventory, full CSV export, CICIDS2017/ET Open data source declaration, and copyleft notes.
