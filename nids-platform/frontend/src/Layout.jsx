@@ -2,7 +2,6 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { NavLink, Link, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext';
 import { ThemeToggle, UserAvatar } from './ui';
-import { useCriticalNotifier, AlertToastStack } from './notify';
 import { severity, parseAlertTimeMs, usePolling } from './utils';
 import { isCurrentlyBlocked } from './BlockedIps';
 import SensorBadge from './SensorBadge';
@@ -91,18 +90,10 @@ function updateFaviconBadge(count) {
 }
 
 export default function Layout() {
-  const {
-    data: pollData,
-    toasts,
-    dismissToast,
-    setToastHovered,
-  } = useCriticalNotifier();
+  const { data: pollData } = usePolling('/?limit=50', 5000);
   const { data: blockedPoll } = usePolling('/blocked-ips', 5000);
-  const activeBlockCount = useMemo(() => {
-    const list = blockedPoll?.blocked;
-    if (!Array.isArray(list)) return 0;
-    return list.filter((r) => isCurrentlyBlocked(r.status)).length;
-  }, [blockedPoll]);
+  const seenBlockMaxIdRef = useRef(null);
+  const [unseenBlockCount, setUnseenBlockCount] = useState(0);
 
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
@@ -206,6 +197,37 @@ export default function Layout() {
     }
   }, [pathname, pollData]);
 
+  // Track unseen active blocks since the user last visited /blocked
+  useEffect(() => {
+    const list = blockedPoll?.blocked;
+    if (!Array.isArray(list)) return;
+    const active = list.filter((r) => isCurrentlyBlocked(r.status));
+    const maxId = active.reduce((m, r) => Math.max(m, Number(r.id) || 0), 0);
+
+    if (seenBlockMaxIdRef.current === null) {
+      let saved = null;
+      try {
+        const raw = localStorage.getItem('nids_last_seen_block_id');
+        if (raw !== null) saved = Number(raw);
+      } catch { /* ignore */ }
+      seenBlockMaxIdRef.current = saved !== null && !isNaN(saved) ? saved : maxId;
+      try {
+        localStorage.setItem('nids_last_seen_block_id', String(seenBlockMaxIdRef.current));
+      } catch { /* ignore */ }
+    }
+
+    if (pathname === '/blocked') {
+      seenBlockMaxIdRef.current = Math.max(seenBlockMaxIdRef.current, maxId);
+      try {
+        localStorage.setItem('nids_last_seen_block_id', String(seenBlockMaxIdRef.current));
+      } catch { /* ignore */ }
+      setUnseenBlockCount(0);
+    } else {
+      const count = active.filter((r) => (Number(r.id) || 0) > seenBlockMaxIdRef.current).length;
+      setUnseenBlockCount(count);
+    }
+  }, [blockedPoll, pathname]);
+
   // Update document.title and favicon badge
   useEffect(() => {
     document.title = unseenCount > 0 ? `(${unseenCount}) SentinelIQ` : 'SentinelIQ';
@@ -303,8 +325,8 @@ export default function Layout() {
                 {l.to === '/alerts' && unseenCount > 0 && (
                   <span className="nav-unseen-pill mono">{unseenCount}</span>
                 )}
-                {l.to === '/blocked' && activeBlockCount > 0 && (
-                  <span className="nav-unseen-pill mono">{activeBlockCount}</span>
+                {l.to === '/blocked' && unseenBlockCount > 0 && (
+                  <span className="nav-unseen-pill mono">{unseenBlockCount}</span>
                 )}
               </NavLink>
             ))}
@@ -364,12 +386,6 @@ export default function Layout() {
         <main className="content">
           <Outlet />
         </main>
-
-        <AlertToastStack
-          toasts={toasts}
-          onDismiss={dismissToast}
-          onHoverChange={setToastHovered}
-        />
       </div>
     </div>
   );

@@ -134,10 +134,12 @@ export default function Assistant() {
 
   const filteredAlerts = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const qId = q.replace(/^#/, '').trim();
     return alerts.filter((a) => {
       if (sevFilter && sevOf(a.type) !== sevFilter) return false;
       if (!q) return true;
       return (
+        (qId && String(a.id || '').includes(qId)) ||
         String(a.type || '').toLowerCase().includes(q) ||
         String(a.src || '').toLowerCase().includes(q) ||
         String(a.dst || '').toLowerCase().includes(q) ||
@@ -339,8 +341,8 @@ export default function Assistant() {
               className="input as-search"
               placeholder={
                 isMobile480
-                  ? 'Search IP, port, attack'
-                  : 'Search by IP, port, or threat name...'
+                  ? 'Search #ID, IP, attack'
+                  : 'Search by #ID, IP, port, or threat...'
               }
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -420,6 +422,7 @@ export default function Assistant() {
                         </div>
                         <div className="as-r-attack">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span className="mono" style={{ opacity: 0.6, fontSize: 12 }}>#{a.id}</span>
                             <b className="alert-plain-title">{friendly}</b>
                             {count > 1 && (
                               <span
@@ -434,7 +437,6 @@ export default function Assistant() {
                         </div>
                         <div className="as-r-ip mono">
                           <span className="as-ip-src">{a.src || '—'}</span>
-                          <span className="as-ip-dst">→ {a.dst || '-'}{portOf(a)}</span>
                         </div>
                         <div className="as-r-time mono" title={formatAbsoluteTime(a.time)}>
                           <span className="as-time-main">{tp.clock}</span>

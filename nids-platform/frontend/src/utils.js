@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useAuth } from './AuthContext';
 import { alertsApi } from './api';
 import { parseTimeMs } from './format';
@@ -145,44 +145,44 @@ export function setAlertSoundEnabled(enabled) {
   return !!enabled;
 }
 
-export function usePolling(path, ms = null) {
+export function usePolling(path, ms = 5000) {
   const { token, logout } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [tick, setTick] = useState(0);
-  const [prefMs, setPrefMs] = useState(getPollIntervalMs);
+  const lastJsonRef = useRef(null);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
-
-  useEffect(() => {
-    const onPref = () => setPrefMs(getPollIntervalMs());
-    window.addEventListener('sentineliq:prefs-changed', onPref);
-    return () => window.removeEventListener('sentineliq:prefs-changed', onPref);
-  }, []);
-
-  const effectiveMs = ms !== null ? ms : prefMs;
+  const effectiveMs = ms > 0 ? ms : 5000;
 
   useEffect(() => {
     let alive = true;
+    lastJsonRef.current = null;
     async function load() {
       if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const d = await alertsApi(path, { token });
-        if (alive) { setData(d); setError(''); }
+        if (!alive) return;
+        const serialized = JSON.stringify(d);
+        if (serialized !== lastJsonRef.current) {
+          lastJsonRef.current = serialized;
+          setData(d);
+        }
+        setError((prev) => (prev ? '' : prev));
       } catch (e) {
         if (e.status === 401) logout();
         else if (alive) setError(e.message);
       }
     }
     load();
-    const id = effectiveMs > 0 ? setInterval(load, effectiveMs) : null;
+    const id = setInterval(load, effectiveMs);
     const onVis = () => {
       if (!document.hidden) load();
     };
     document.addEventListener('visibilitychange', onVis);
     return () => {
       alive = false;
-      if (id) clearInterval(id);
+      clearInterval(id);
       document.removeEventListener('visibilitychange', onVis);
     };
   }, [path, token, effectiveMs, tick]);

@@ -10,26 +10,8 @@ import {
   getTimeFormat24h,
   setTimeFormat24h,
 } from '../format';
-import {
-  getPollIntervalMs,
-  setPollIntervalMs,
-  getAlertSoundEnabled,
-  setAlertSoundEnabled,
-} from '../utils';
 import { useTheme } from '../theme';
 import { UserAvatar } from '../ui';
-import {
-  getPopupLevel,
-  setPopupLevel,
-} from '../notify';
-
-const TABS = [
-  { id: 'notifications', label: 'Notifications' },
-  { id: 'protection', label: 'Protection' },
-  { id: 'sensor', label: 'Sensor' },
-  { id: 'preferences', label: 'Preferences' },
-  { id: 'account', label: 'Account' },
-];
 
 const THEME_OPTIONS = [
   {
@@ -63,43 +45,12 @@ const THEME_OPTIONS = [
   },
 ];
 
-const POLL_OPTIONS = [
-  { value: 5000, label: '5s (Live)' },
-  { value: 15000, label: '15s' },
-  { value: 30000, label: '30s' },
-  { value: 0, label: 'Paused' },
-];
-
-function playSubtleChime() {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(660, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
-    gain.gain.setValueAtTime(0.08, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.26);
-  } catch {
-    /* ignore audio restrictions */
-  }
-}
-
 export default function Settings() {
   const { user, token, updateUser } = useAuth();
   const { hash } = useLocation();
   const themeBtnRefs = useRef([]);
   const avatarInputRef = useRef(null);
   const [theme, setTheme] = useTheme();
-  const [activeTab, setActiveTab] = useState(() =>
-    hash === '#my-sensor' ? 'sensor' : 'notifications'
-  );
 
   // Account
   const [meInfo, setMeInfo] = useState(null);
@@ -121,9 +72,6 @@ export default function Settings() {
   const [confirmRegen, setConfirmRegen] = useState(false);
   const [regenBusy, setRegenBusy] = useState(false);
   const [savingEmailLevel, setSavingEmailLevel] = useState(false);
-  const [savingPopupLevel, setSavingPopupLevel] = useState(false);
-  const [popupLevel, setPopupLevelState] = useState(getPopupLevel);
-  const [soundEnabled, setSoundEnabledState] = useState(getAlertSoundEnabled);
   const [notifSaved, setNotifSaved] = useState('');
   const [copiedField, setCopiedField] = useState('');
 
@@ -136,7 +84,6 @@ export default function Settings() {
 
   // Preferences
   const [time24h, setTime24hState] = useState(getTimeFormat24h);
-  const [pollMs, setPollMsState] = useState(getPollIntervalMs);
   const [prefSaved, setPrefSaved] = useState('');
 
   const protMsgTimerRef = useRef(null);
@@ -217,7 +164,7 @@ export default function Settings() {
 
   useEffect(() => {
     if (hash === '#my-sensor') {
-      setActiveTab('sensor');
+      document.getElementById('my-sensor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [hash]);
 
@@ -233,20 +180,21 @@ export default function Settings() {
 
   useEffect(() => {
     let alive = true;
+    let lastJson = null;
     async function loadSensor(first = false) {
       try {
         const d = await sensorsApi('/me', { token });
         if (!alive) return;
-        setSensor(d);
+        const serialized = JSON.stringify(d);
+        if (serialized !== lastJson) {
+          lastJson = serialized;
+          setSensor(d);
+        }
         if (first) {
           setSensorLoading(false);
-          if (d.popup_alert_level) {
-            const synced = setPopupLevel(d.popup_alert_level);
-            setPopupLevelState(synced);
-          }
         }
         if (d.key) setFreshKey(d.key);
-        setSensorErr('');
+        setSensorErr((prev) => (prev ? '' : prev));
       } catch (e) {
         if (!alive) return;
         if (first) setSensorLoading(false);
@@ -347,33 +295,6 @@ export default function Settings() {
     }
   }
 
-  async function handlePopupLevelChange(nextLevel) {
-    const synced = setPopupLevel(nextLevel);
-    setPopupLevelState(synced);
-    setSavingPopupLevel(true);
-    setSensorErr('');
-    try {
-      const updated = await sensorsApi('/me', {
-        method: 'PATCH',
-        token,
-        body: { popup_alert_level: synced },
-      });
-      setSensor(updated);
-    } catch {
-      /* local preference is already saved */
-    } finally {
-      setSavingPopupLevel(false);
-      flashSaved(setNotifSaved, notifTimerRef);
-    }
-  }
-
-  function handleSoundToggle(nextVal) {
-    setAlertSoundEnabled(nextVal);
-    setSoundEnabledState(nextVal);
-    if (nextVal) playSubtleChime();
-    flashSaved(setNotifSaved, notifTimerRef);
-  }
-
   async function handleRegenerateKey() {
     setRegenBusy(true);
     setSensorErr('');
@@ -430,12 +351,6 @@ export default function Settings() {
     flashSaved(setPrefSaved, prefTimerRef);
   }
 
-  function handlePollChange(nextMs) {
-    const saved = setPollIntervalMs(nextMs);
-    setPollMsState(saved);
-    flashSaved(setPrefSaved, prefTimerRef);
-  }
-
   function handleThemeKeyDown(e, idx) {
     let nextIdx = -1;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
@@ -457,15 +372,26 @@ export default function Settings() {
   const isSensorOnline = !!(sensor && sensor.online);
   const lastSeenText = !sensor
     ? '—'
-    : sensor.age !== null && sensor.age !== undefined
-      ? humanAge(sensor.age)
-      : sensor.last_seen_at
-        ? formatTimestamp(sensor.last_seen_at)
-        : 'Never connected';
+    : isSensorOnline
+      ? 'Active now'
+      : sensor.age !== null && sensor.age !== undefined
+        ? humanAge(sensor.age)
+        : sensor.last_seen_at
+          ? formatTimestamp(sensor.last_seen_at)
+          : 'Never connected';
 
-  const keyPlaceholder = freshKey || (sensor?.key_prefix ? `${sensor.key_prefix}••••••••` : '<YOUR_SENSOR_KEY>');
-  const psCmd = `$env:NIDS_SERVER_URL="${originUrl}"\n$env:SENSOR_KEY="${keyPlaceholder}"`;
-  const shCmd = `export NIDS_SERVER_URL="${originUrl}"\nexport SENSOR_KEY="${keyPlaceholder}"`;
+  const quickConnectCmd = [
+    '# Step 1 — Open tunnel from Windows laptop, keep this window open',
+    'ssh -R 8088:127.0.0.1:8088 raspberrypi@<PI_IP>',
+    '',
+    '# Step 2 — SSH into Pi from a separate terminal/CMD, replace <PI_IP> with your actual Pi IP address',
+    'ssh raspberrypi@<PI_IP>',
+    '',
+    '# Step 3 — Start (or refresh) the sensor on the Pi',
+    'cd ~/sensor-deploy/nids-platform',
+    'docker compose -f docker-compose.sensor.yml up -d',
+    'docker restart nids-platform-sensor-1',
+  ].join('\n');
 
   const regenModal = confirmRegen && (
     <div
@@ -527,198 +453,8 @@ export default function Settings() {
         </div>
       </div>
 
-      {/* Horizontal Tab Bar */}
-      <div className="st-tabs" role="tablist" aria-label="Settings sections">
-        {TABS.map((t) => {
-          const isActive = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              className={'st-tab' + (isActive ? ' active' : '')}
-              onClick={() => setActiveTab(t.id)}
-            >
-              <span>{t.label}</span>
-              {t.id === 'sensor' && (
-                <span
-                  className={'st-tab-dot ' + (isSensorOnline ? 'online' : 'offline')}
-                  aria-label={isSensorOnline ? 'Sensor online' : 'Sensor offline'}
-                />
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* TAB 1: Notifications */}
-      {activeTab === 'notifications' && (
-        <section className="st-sec" aria-label="Notification settings">
-          <div className="st-sec-head-row">
-            <h3 className="st-sec-title">Alert Notifications</h3>
-            {notifSaved && (
-              <span className="badge mono st-saved-pill">✓ {notifSaved}</span>
-            )}
-          </div>
-
-          {sensorErr && (
-            <div className="help-banner err" role="alert">
-              <span>!</span>
-              <span>{sensorErr}</span>
-            </div>
-          )}
-
-          <div className="st-alerts-grid">
-            <div className="card st-equal-tile">
-              <div className="st-tile-head">
-                <label htmlFor="sensor-email-level" className="st-tile-title">
-                  Email alerts
-                </label>
-                <p className="st-tile-sub">
-                  Send email to <span className="mono">{email || 'your account'}</span> when threats are detected.
-                </p>
-              </div>
-              <select
-                id="sensor-email-level"
-                className="input st-tile-select"
-                value={sensor?.alert_email_level || 'critical'}
-                disabled={sensorLoading || savingEmailLevel}
-                onChange={(e) => handleEmailLevelChange(e.target.value)}
-              >
-                <option value="critical">Critical only</option>
-                <option value="critical_high">Critical and High</option>
-                <option value="off">Off</option>
-              </select>
-            </div>
-
-            <div className="card st-equal-tile">
-              <div className="st-tile-head">
-                <label htmlFor="sensor-popup-level" className="st-tile-title">
-                  Pop-up alerts
-                </label>
-                <p className="st-tile-sub">
-                  Show live alert banners in the top-right corner as threats arrive.
-                </p>
-              </div>
-              <select
-                id="sensor-popup-level"
-                className="input st-tile-select"
-                value={popupLevel}
-                disabled={savingPopupLevel}
-                onChange={(e) => handlePopupLevelChange(e.target.value)}
-              >
-                <option value="critical">Critical only</option>
-                <option value="critical_high">Critical and High</option>
-                <option value="off">Off</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="card st-pref-row">
-            <div className="st-pref-info">
-              <div className="st-appearance-label">Alert sound chime</div>
-              <p className="st-appearance-sub">
-                Play a subtle sound when a live pop-up alert appears.
-              </p>
-            </div>
-            <div className="st-pref-seg" role="radiogroup" aria-label="Alert sound">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={soundEnabled}
-                className={'st-pref-seg-btn' + (soundEnabled ? ' active' : '')}
-                onClick={() => handleSoundToggle(true)}
-              >
-                On
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={!soundEnabled}
-                className={'st-pref-seg-btn' + (!soundEnabled ? ' active' : '')}
-                onClick={() => handleSoundToggle(false)}
-              >
-                Off
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* TAB 2: Protection */}
-      {activeTab === 'protection' && (
-        <section className="st-sec" aria-label="Protection settings">
-          <div className="st-sec-head-row">
-            <h3 id="protection-mode-heading" className="st-sec-title">Automatic Protection</h3>
-            {protMsg && (
-              <span className="badge mono st-saved-pill">✓ {protMsg}</span>
-            )}
-          </div>
-
-          <div className="card st-prot-card">
-            {protErr && (
-              <div className="help-banner err" role="alert" style={{ marginBottom: 12 }}>
-                <span>!</span>
-                <span>{protErr}</span>
-              </div>
-            )}
-
-            <div
-              className="st-prot-seg"
-              role="radiogroup"
-              aria-labelledby="protection-mode-heading"
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={prot.mode === 'auto'}
-                disabled={protLoading || protSaving}
-                className={'st-prot-seg-btn' + (prot.mode === 'auto' ? ' active' : '')}
-                onClick={() => saveProtection({ mode: 'auto' })}
-              >
-                <span className="st-prot-seg-label">Auto</span>
-                <span className="st-prot-seg-hint">Recommended</span>
-              </button>
-
-              <button
-                type="button"
-                role="radio"
-                aria-checked={prot.mode === 'manual'}
-                disabled={protLoading || protSaving}
-                className={'st-prot-seg-btn' + (prot.mode === 'manual' ? ' active' : '')}
-                onClick={() => saveProtection({ mode: 'manual' })}
-              >
-                <span className="st-prot-seg-label">Manual</span>
-                <span className="st-prot-seg-hint">Review before blocking</span>
-              </button>
-            </div>
-
-            {prot.mode === 'auto' ? (
-              <div className="st-prot-body">
-                <div className="st-prot-lines">
-                  <div className="st-prot-line">First offense: blocked for 1 hour</div>
-                  <div className="st-prot-line">Second offense: blocked for 24 hours</div>
-                  <div className="st-prot-line">Repeat offender: blocked for 7 days</div>
-                </div>
-                <p className="st-prot-note-line">
-                  Your own device, router/gateway, and local loopback are automatically protected by the system.
-                </p>
-              </div>
-            ) : (
-              <div className="st-prot-body">
-                <p className="st-prot-manual-line">
-                  Automatic blocking is paused. You can still block any suspicious IP manually from the Alerts page.
-                </p>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* TAB 3: Sensor */}
-      {activeTab === 'sensor' && (
-        <section id="my-sensor" className="st-sec" aria-label="Sensor settings">
+      {/* Section 1: Sensor */}
+      <section id="my-sensor" className="st-sec" aria-label="Sensor settings">
           <h3 className="st-sec-title">Network Sensor</h3>
 
           {sensorErr && (
@@ -789,59 +525,132 @@ export default function Settings() {
           {/* Quick Connect Guide (always accessible) */}
           <div className="card st-connect-card">
             <div className="st-connect-head">
-              <div>
-                <div className="st-appearance-label">Quick connect</div>
-                <p className="st-appearance-sub">
-                  Point your Raspberry Pi or Windows sensor to this server with these environment variables.
-                </p>
-              </div>
+              <div className="st-appearance-label">Quick connect</div>
             </div>
 
             <div className="st-connect-block">
               <div className="st-connect-label-row">
-                <small className="mono">Linux / Raspberry Pi</small>
+                <small className="mono">Raspberry Pi Sensor</small>
                 <button
                   type="button"
                   className="btn ghost sm st-copy-sm"
-                  onClick={() => copyText(shCmd, 'sh')}
+                  onClick={() => copyText(quickConnectCmd, 'pi')}
                 >
-                  {copiedField === 'sh' ? '✓ Copied' : 'Copy'}
+                  {copiedField === 'pi' ? '✓ Copied' : 'Copy'}
                 </button>
               </div>
-              <pre className="mono st-fresh-key-pre">{shCmd}</pre>
-            </div>
-
-            <div className="st-connect-block">
-              <div className="st-connect-label-row">
-                <small className="mono">Windows PowerShell</small>
-                <button
-                  type="button"
-                  className="btn ghost sm st-copy-sm"
-                  onClick={() => copyText(psCmd, 'ps')}
-                >
-                  {copiedField === 'ps' ? '✓ Copied' : 'Copy'}
-                </button>
-              </div>
-              <pre className="mono st-fresh-key-pre">{psCmd}</pre>
-            </div>
-          </div>
-
-          <div className="card st-pref-row">
-            <div className="st-pref-info">
-              <div className="st-appearance-label">Detection engine</div>
-              <p className="st-appearance-sub">
-                Random Forest classifier (23 live flow features · 99.68% test accuracy, 25% training sample) + Suricata &amp; rule signatures.
-              </p>
+              <pre className="mono st-fresh-key-pre">{quickConnectCmd}</pre>
             </div>
           </div>
         </section>
-      )}
 
-      {/* TAB 4: Preferences */}
-      {activeTab === 'preferences' && (
-        <section className="st-sec" aria-label="Display preferences">
+      {/* Section 2: Notifications */}
+      <section className="st-sec" aria-label="Notification settings">
           <div className="st-sec-head-row">
-            <h3 className="st-sec-title">Display &amp; Live Updates</h3>
+            <h3 className="st-sec-title">Alert Notifications</h3>
+            {notifSaved && (
+              <span className="badge mono st-saved-pill">✓ {notifSaved}</span>
+            )}
+          </div>
+
+          <div className="card st-equal-tile">
+            <div className="st-tile-head">
+              <label htmlFor="sensor-email-level" className="st-tile-title">
+                Email alerts
+              </label>
+              <p className="st-tile-sub">
+                Send email to <span className="mono">{email || 'your account'}</span> when threats are detected.
+              </p>
+            </div>
+            <select
+              id="sensor-email-level"
+              className="input st-tile-select"
+              value={sensor?.alert_email_level || 'critical'}
+              disabled={sensorLoading || savingEmailLevel}
+              onChange={(e) => handleEmailLevelChange(e.target.value)}
+            >
+              <option value="critical">Critical only</option>
+              <option value="critical_high">Critical and High</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+        </section>
+
+      {/* Section 3: Protection */}
+      <section className="st-sec" aria-label="Protection settings">
+          <div className="st-sec-head-row">
+            <h3 id="protection-mode-heading" className="st-sec-title">Automatic Protection</h3>
+            {protMsg && (
+              <span className="badge mono st-saved-pill">✓ {protMsg}</span>
+            )}
+          </div>
+
+          <div className="card st-prot-card">
+            {protErr && (
+              <div className="help-banner err" role="alert" style={{ marginBottom: 12 }}>
+                <span>!</span>
+                <span>{protErr}</span>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+              <div className="st-pref-info">
+                <div className="st-appearance-label">Blocking mode</div>
+              </div>
+              <div
+                className="st-pref-seg"
+                role="radiogroup"
+                aria-labelledby="protection-mode-heading"
+                style={{ width: 'auto', gridAutoColumns: 'minmax(84px, auto)' }}
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={prot.mode === 'auto'}
+                  disabled={protLoading || protSaving}
+                  className={'st-pref-seg-btn' + (prot.mode === 'auto' ? ' active' : '')}
+                  onClick={() => saveProtection({ mode: 'auto' })}
+                >
+                  Auto
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={prot.mode === 'manual'}
+                  disabled={protLoading || protSaving}
+                  className={'st-pref-seg-btn' + (prot.mode === 'manual' ? ' active' : '')}
+                  onClick={() => saveProtection({ mode: 'manual' })}
+                >
+                  Manual
+                </button>
+              </div>
+            </div>
+
+            {prot.mode === 'auto' ? (
+              <div className="st-prot-body" style={{ marginTop: 14, paddingTop: 12 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <span className="badge mono">1st offense · 1h</span>
+                  <span className="badge mono">2nd offense · 24h</span>
+                  <span className="badge mono">Repeat · 7d</span>
+                </div>
+                <p className="st-prot-note-line" style={{ paddingTop: 8 }}>
+                  Own device, router/gateway, and loopback are always protected.
+                </p>
+              </div>
+            ) : (
+              <div className="st-prot-body" style={{ marginTop: 12, paddingTop: 10 }}>
+                <p className="st-prot-manual-line" style={{ padding: 0 }}>
+                  Automatic blocking is paused. Block suspicious IPs manually from Alerts.
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
+
+      {/* Section 4: Preferences */}
+      <section className="st-sec" aria-label="Display preferences">
+          <div className="st-sec-head-row">
+            <h3 className="st-sec-title">Display Preferences</h3>
             {prefSaved && (
               <span className="badge mono st-saved-pill">✓ {prefSaved}</span>
             )}
@@ -851,7 +660,6 @@ export default function Settings() {
           <div className="card st-pref-row">
             <div className="st-pref-info">
               <div id="st-theme-heading" className="st-appearance-label">Theme</div>
-              <p className="st-appearance-sub">Choose how SentinelIQ looks on this device.</p>
             </div>
 
             <div
@@ -885,9 +693,6 @@ export default function Settings() {
           <div className="card st-pref-row">
             <div className="st-pref-info">
               <div className="st-appearance-label">Time format</div>
-              <p className="st-appearance-sub">
-                Choose how timestamps appear across Alerts, Blocked IPs, and AI Assistant.
-              </p>
             </div>
             <div className="st-pref-seg" role="radiogroup" aria-label="Time format">
               <button
@@ -910,36 +715,10 @@ export default function Settings() {
               </button>
             </div>
           </div>
-
-          {/* Live Refresh Speed */}
-          <div className="card st-pref-row">
-            <div className="st-pref-info">
-              <div className="st-appearance-label">Live refresh speed</div>
-              <p className="st-appearance-sub">
-                How often Dashboard and Alerts automatically check for new threats.
-              </p>
-            </div>
-            <div className="st-pref-seg" role="radiogroup" aria-label="Live refresh speed">
-              {POLL_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={pollMs === opt.value}
-                  className={'st-pref-seg-btn' + (pollMs === opt.value ? ' active' : '')}
-                  onClick={() => handlePollChange(opt.value)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
         </section>
-      )}
 
-      {/* TAB 5: Account */}
-      {activeTab === 'account' && (
-        <section className="st-sec" aria-label="Account settings">
+      {/* Section 5: Account */}
+      <section className="st-sec" aria-label="Account settings">
           <div className="st-sec-head-row">
             <h3 className="st-sec-title">Account &amp; Security</h3>
             {avatarMsg && (
@@ -1008,10 +787,7 @@ export default function Settings() {
           </div>
 
           <div className="card st-pw-card">
-            <div className="st-appearance-label" style={{ marginBottom: 4 }}>Change password</div>
-            <p className="st-appearance-sub" style={{ marginBottom: 14 }}>
-              Use at least 8 characters to keep your account secure.
-            </p>
+            <div className="st-appearance-label" style={{ marginBottom: 14 }}>Change password</div>
             <form className="st-pw-form" onSubmit={handlePasswordSubmit} noValidate>
               <div className="st-pw-field">
                 <label htmlFor="st-cur-pw">Current password</label>
@@ -1092,7 +868,6 @@ export default function Settings() {
             </form>
           </div>
         </section>
-      )}
 
       {regenModal && createPortal(regenModal, document.body)}
     </div>

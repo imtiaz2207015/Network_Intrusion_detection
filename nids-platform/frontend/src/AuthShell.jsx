@@ -2,12 +2,6 @@ import { Link } from 'react-router-dom';
 import { ThemeToggle } from './ui';
 import './auth.css';
 
-const FEATURES = [
-  'Real-time detection across your local network',
-  'Plain-English explanations for every alert',
-  'Blocks attackers with one click',
-];
-
 export default function AuthShell({ title, sub, children }) {
   return (
     <div className="sp">
@@ -31,19 +25,7 @@ export default function AuthShell({ title, sub, children }) {
             <i className="blip b4" />
           </div>
           <h1 className="sp-h1">Detect threats <em>before</em> they spread.</h1>
-          <p className="sp-p">
-            Defensive network monitoring built for clarity and fast response.
-          </p>
         </div>
-
-        <ul className="sp-feature-list">
-          {FEATURES.map((line) => (
-            <li key={line}>
-              <span className="sp-feature-dot" aria-hidden="true">✓</span>
-              <span>{line}</span>
-            </li>
-          ))}
-        </ul>
       </aside>
 
       <main className="sp-right">

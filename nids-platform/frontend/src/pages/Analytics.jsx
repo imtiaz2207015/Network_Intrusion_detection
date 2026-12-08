@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { severity, sevColor } from '../utils';
 import { useAuth } from '../AuthContext';
 import { analyticsApi, downloadReport } from '../api';
@@ -16,13 +16,22 @@ function useSummary(hours) {
   const { token, logout } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const lastJsonRef = useRef(null);
   useEffect(() => {
     let alive = true;
+    lastJsonRef.current = null;
     setData(null);
     async function load() {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const d = await analyticsApi(`/summary?hours=${hours}`, { token });
-        if (alive) { setData(d); setError(''); }
+        if (!alive) return;
+        const serialized = JSON.stringify(d);
+        if (serialized !== lastJsonRef.current) {
+          lastJsonRef.current = serialized;
+          setData(d);
+        }
+        setError((prev) => (prev ? '' : prev));
       } catch (e) {
         if (e.status === 401) logout();
         else if (alive) setError(e.message);
@@ -271,32 +280,24 @@ export default function Analytics() {
         <div className="card kpi-card">
           <div className="stat-label">Total Alerts</div>
           <div className="stat-value"><CountUp value={data.total} /></div>
-          <div className="kpi-sub mono">In selected {hours}h window</div>
         </div>
         <div className="card kpi-card">
           <div className="stat-label">Attack Signatures</div>
           <div className="stat-value"><CountUp value={types.length} /></div>
-          <div className="kpi-sub mono">Distinct classes triggered</div>
         </div>
         <div className="card kpi-card">
           <div className="stat-label">Unique Sources</div>
           <div className="stat-value" style={{ color: 'var(--danger)' }}><CountUp value={data.unique_sources} /></div>
-          <div className="kpi-sub mono">Offending source IPs</div>
         </div>
         <div className="card kpi-card">
           <div className="stat-label">Unique Targets</div>
           <div className="stat-value" style={{ color: 'var(--warn)' }}><CountUp value={data.unique_targets} /></div>
-          <div className="kpi-sub mono">Destination hosts probed</div>
         </div>
       </div>
 
       <div className="card">
         <div className="band-head">
-          <div>
-            <div className="stat-label">Alerts over time · selected range (per {data.bucket})</div>
-            <p className="band-sub">
-            </p>
-          </div>
+          <div className="stat-label">Alerts over time · selected range (per {data.bucket})</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             {hoverIdx !== null && bars[hoverIdx] ? (
               <span className="badge mono" style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>
@@ -483,10 +484,7 @@ export default function Analytics() {
       <div className="an-stack">
         <div className="card">
           <div className="band-head" style={{ marginBottom: 16 }}>
-            <div>
-              <div className="stat-label">Severity breakdown · selected range</div>
-              <p className="band-sub">Proportion of alerts grouped by threat severity level.</p>
-            </div>
+            <div className="stat-label">Severity breakdown · selected range</div>
             <span className="badge mono">{data.total.toLocaleString()} total</span>
           </div>
           {sevData.length === 0 ? (
@@ -522,10 +520,7 @@ export default function Analytics() {
 
         <div className="card">
           <div className="band-head" style={{ marginBottom: 12 }}>
-            <div>
-              <div className="stat-label">Attack signatures · selected range</div>
-              <p className="band-sub">Most frequent detection signatures and share of total alert volume.</p>
-            </div>
+            <div className="stat-label">Attack signatures · selected range</div>
             <span className="badge mono">{types.length} {types.length === 1 ? 'signature' : 'signatures'}</span>
           </div>
           <BarList rows={types} />
@@ -533,10 +528,7 @@ export default function Analytics() {
 
         <div className="card">
           <div className="band-head" style={{ marginBottom: 12 }}>
-            <div>
-              <div className="stat-label">Top attacker IPs · selected range</div>
-              <p className="band-sub">Source addresses generating the highest number of security alerts.</p>
-            </div>
+            <div className="stat-label">Top attacker IPs · selected range</div>
             <span className="badge mono">{data.unique_sources} unique sources</span>
           </div>
           <BarList rows={data.sources} />
@@ -544,10 +536,7 @@ export default function Analytics() {
 
         <div className="card">
           <div className="band-head" style={{ marginBottom: 12 }}>
-            <div>
-              <div className="stat-label">Targeted ports · selected range</div>
-              <p className="band-sub">Destination service ports most frequently probed or attacked.</p>
-            </div>
+            <div className="stat-label">Targeted ports · selected range</div>
             <span className="badge mono">{data.top_ports.length} top ports</span>
           </div>
           <BarList

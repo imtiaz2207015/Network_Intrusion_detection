@@ -11,9 +11,7 @@ export default function SensorBadge({ showFull = false }) {
     ? 'Sensor...'
     : online
       ? 'Sensor online'
-      : data.seen
-        ? `Sensor offline · ${ageText}`
-        : 'No sensor yet';
+      : 'Sensor offline';
 
   const shortLabel = !data ? 'Sensor...' : online ? 'Online' : 'Offline';
 
@@ -29,9 +27,6 @@ export default function SensorBadge({ showFull = false }) {
       />
       <span className="sensor-label-full">{label}</span>
       {!showFull && <span className="sensor-label-short">{shortLabel}</span>}
-      {online && ageText && (
-        <small className="mono sensor-age">{ageText}</small>
-      )}
     </span>
   );
 }

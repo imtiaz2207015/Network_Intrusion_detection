@@ -16,13 +16,13 @@ WHY Pi works (no loopback issue):
 import socket
 import time
 
+import sys
+
 # ─── CONFIG ──────────────────────────────────────────────────────────────────
-# Set this to the Windows laptop's LAN IP (the machine running live_feature_extractor.py)
-target_ip   = "10.164.218.207"  # ← Pi (now the sensor)
-target_port = 9999              # Any port works. Use 9999 (dummy_server) for CONNECTED,
-                                # or any closed port for RST+ACK (both are detected).
-num_attempts   = 30             # 30 >> threshold of 8 → alert will fire
-delay_between  = 0.05           # 50ms between attempts → all 30 done in ~1.5s
+target_ip   = sys.argv[1] if len(sys.argv) > 1 else "10.164.218.207"
+target_port = int(sys.argv[2]) if len(sys.argv) > 2 else 9999
+num_attempts   = int(sys.argv[3]) if len(sys.argv) > 3 else 30
+delay_between  = 0.05
 # ─────────────────────────────────────────────────────────────────────────────
 
 print(f"[*] Simulating brute-force: {num_attempts} connection attempts")

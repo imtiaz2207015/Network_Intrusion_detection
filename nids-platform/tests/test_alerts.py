@@ -45,7 +45,15 @@ def test_list_filters(alert_client, make_token):
     h = hdr(make_token)
     assert alert_client.get("/?type=PortScan", headers=h).get_json()["total"] == 2
     assert alert_client.get("/?q=10.0.0.1", headers=h).get_json()["total"] == 1
-    assert alert_client.get("/?status=resolved", headers=h).get_json()["total"] == 0
+
+
+def test_search_by_alert_id(alert_client, make_token):
+    ingest(alert_client, type="DoS", src="10.0.0.1")
+    ingest(alert_client, type="PortScan", src="10.0.0.1")
+    h = hdr(make_token)
+    aid = alert_client.get("/", headers=h).get_json()["alerts"][0]["id"]
+    res = alert_client.get(f"/?q=%23{aid}", headers=h).get_json()
+    assert res["total"] == 1 and res["alerts"][0]["id"] == aid
 
 
 def test_pagination(alert_client, make_token):
@@ -55,18 +63,7 @@ def test_pagination(alert_client, make_token):
     assert page["total"] == 5 and len(page["alerts"]) == 2
 
 
-# ---------- status and stats ----------
-def test_status_change_permissions(alert_client, make_token):
-    ingest(alert_client)
-    aid = alert_client.get("/", headers=hdr(make_token)).get_json()["alerts"][0]["id"]
-    url = f"/{aid}/status"
-    assert alert_client.put(url, json={"status": "resolved"}, headers=hdr(make_token, "viewer")).status_code == 403
-    assert alert_client.put(url, json={"status": "bogus"}, headers=hdr(make_token, "analyst")).status_code == 400
-    assert alert_client.put("/999999/status", json={"status": "resolved"}, headers=hdr(make_token, "analyst")).status_code == 404
-    assert alert_client.put(url, json={"status": "investigating"}, headers=hdr(make_token, "analyst")).status_code == 200
-    assert alert_client.get("/?status=investigating", headers=hdr(make_token)).get_json()["total"] == 1
-
-
+# ---------- stats ----------
 def test_stats(alert_client, make_token):
     ingest(alert_client, type="DoS", src="10.0.0.1")
     ingest(alert_client, type="DoS", src="10.0.0.1")

@@ -273,6 +273,27 @@ Run `MachineLearningCVE/pi_enforcer.py` on the Raspberry Pi host (with root priv
 ## Lab Testing Scripts (Defensive Use Only)
 The helper scripts in `MachineLearningCVE/` (`flood_attack.py`, `simulate_bruteforce.py`, and `spoof_scan.py`) are strictly for controlled testing against your own lab devices on an isolated network. Do not run them against any external, departmental, or unauthorised systems.
 
+Run from `MachineLearningCVE/` (use **Administrator PowerShell** on Windows for `flood_attack.py`, replacing `<PI_IP>` with your Raspberry Pi's current IP):
+
+```powershell
+cd MachineLearningCVE
+
+# 1. PortScan
+nmap -Pn -p 1-100 <PI_IP>
+
+# 2. DoS / SYN Flood
+python flood_attack.py syn <PI_IP>
+
+# 3. UDP Flood
+python flood_attack.py udp <PI_IP>
+
+# 4. ICMP Flood
+python flood_attack.py icmp <PI_IP>
+
+# 5. BruteForce
+python simulate_bruteforce.py <PI_IP>
+```
+
 ## Local Linux Laptop Deployment Notes (Added by S. Alam)
 
 ## Rebuilding the ML Model

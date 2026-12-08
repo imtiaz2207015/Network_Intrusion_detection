@@ -22,14 +22,6 @@ import {
 
 const PAGE = 20;
 const TYPES = ['', 'PortScan', 'BruteForce', 'DoS', 'Web Attack', 'Malware', 'UDP Flood', 'ICMP Flood'];
-const NEW_BADGE_WINDOW_MS = 24 * 60 * 60 * 1000; // "new" badge only stays highlighted for 24 hours
-
-function isStillRecentNew(status, timeStr) {
-  if (String(status || 'new').toLowerCase() !== 'new') return false;
-  const ms = parseAlertTimeMs(timeStr);
-  if (isNaN(ms)) return true;
-  return Date.now() - ms <= NEW_BADGE_WINDOW_MS;
-}
 
 function isSuricataAlert(a) {
   return String(a?.source || '').toLowerCase() === 'suricata';
@@ -181,16 +173,13 @@ function buildVerdict(a, sev, mlInfo) {
 
 function AlertDetailsModal({
   group,
-  status,
   activeBlock,
   isViewer,
   protectionMode,
   token,
-  statusMsg,
   onClose,
   onBlocked,
   onUnblock,
-  onMarkInvestigated,
 }) {
   const modalRef = useRef(null);
   const closeBtnRef = useRef(null);
@@ -276,7 +265,6 @@ function AlertDetailsModal({
   function handleCopyAll() {
     const lines = [
       `Alert #${a.id}: ${plainName(a.type, a)} (${sev})`,
-      `Status: ${status}`,
       `Source: ${sourceBadgeLabel(a)}`,
       `Time: ${formatAbsoluteTime(a.time)}`,
       `Protocol: ${protocol}`,
@@ -314,11 +302,7 @@ function AlertDetailsModal({
             </h2>
             <div className="ad-badges">
               <SeverityBadge level={sev} />
-              {(status !== 'new' || isStillRecentNew(status, a.time)) && (
-                <span className={'status-pill ' + status}>
-                  <i /> {status}
-                </span>
-              )}
+              <span className="badge mono">#{a.id}</span>
               {group.items.length > 1 && (
                 <span className="alerts-group-badge mono">x{group.items.length}</span>
               )}
@@ -482,10 +466,10 @@ function AlertDetailsModal({
           </ol>
         </section>
 
-        {(statusMsg || blockErr) && (
+        {blockErr && (
           <div className="help-banner err" role="alert" style={{ fontSize: 13 }}>
             <span>!</span>
-            <span>{blockErr || statusMsg}</span>
+            <span>{blockErr}</span>
           </div>
         )}
 
@@ -543,17 +527,6 @@ function AlertDetailsModal({
             )
           )}
 
-          {!isViewer && (
-            <button
-              type="button"
-              className="btn ghost"
-              disabled={status === 'investigating'}
-              onClick={() => onMarkInvestigated(a.id)}
-            >
-              {status === 'investigating' ? 'Investigated' : 'Mark investigated'}
-            </button>
-          )}
-
           <Link
             to={`/assistant?alert=${a.id}`}
             className="btn ghost"
@@ -596,13 +569,10 @@ export default function Alerts() {
   const lastTriggerRef = useRef(null);
   const { token, user } = useAuth();
   const isViewer = String(user?.role || '').toLowerCase() === 'viewer';
-  const [statusF, setStatusF] = useState('');
   const [sevF, setSevF] = useState(() => {
     const s = searchParams.get('sev') || '';
     return ['Critical', 'High', 'Medium'].includes(s) ? s : '';
   });
-  const [local, setLocal] = useState({});
-  const [msg, setMsg] = useState('');
   const [freshIds, setFreshIds] = useState(new Set());
   const [protectionMode, setProtectionMode] = useState('auto');
   const [blockToastIp, setBlockToastIp] = useState('');
@@ -623,25 +593,15 @@ export default function Alerts() {
     return () => { alive = false; };
   }, [token]);
 
-  async function changeStatus(id, s) {
-    try {
-      await alertsApi(`/${id}/status`, { method: 'PUT', body: { status: s }, token });
-      setLocal((l) => ({ ...l, [id]: s }));
-      setMsg('');
-    } catch (e) {
-      setMsg(e.message);
-    }
-  }
-
   useEffect(() => {
     const t = setTimeout(() => { setQd(q); setOffset(0); }, 350);
     return () => clearTimeout(t);
   }, [q]);
 
-  const path = `/?limit=${PAGE}&offset=${offset}&type=${encodeURIComponent(type)}&source=${encodeURIComponent(sourceF)}&q=${encodeURIComponent(qd)}&status=${statusF}`;
+  const path = `/?limit=${PAGE}&offset=${offset}&type=${encodeURIComponent(type)}&source=${encodeURIComponent(sourceF)}&q=${encodeURIComponent(qd)}`;
   const { data, error } = usePolling(path);
   const total = data ? data.total : 0;
-  const filtered = Boolean(type || sourceF || q || statusF || sevF);
+  const filtered = Boolean(type || sourceF || q || sevF);
 
   useEffect(() => {
     const list = data?.alerts;
@@ -734,7 +694,6 @@ export default function Alerts() {
     setSourceF('');
     setQ('');
     setQd('');
-    setStatusF('');
     setSevF('');
     setOffset(0);
   }
@@ -808,7 +767,7 @@ export default function Alerts() {
           </svg>
           <input
             className="input alerts-search-input"
-            placeholder="Search by IP, port, or threat..."
+            placeholder="Search by #ID, IP, port, or threat..."
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
@@ -834,18 +793,6 @@ export default function Alerts() {
           <option value="">All sources</option>
           <option value="suricata">Suricata</option>
           <option value="sensor">ML/Rules</option>
-        </select>
-
-        <select
-          className="input alerts-select"
-          value={statusF}
-          aria-label="Filter by status"
-          onChange={(e) => { setStatusF(e.target.value); setOffset(0); }}
-        >
-          <option value="">All statuses</option>
-          <option value="new">New</option>
-          <option value="investigating">Investigating</option>
-          <option value="resolved">Resolved</option>
         </select>
 
         {filtered && (
@@ -938,8 +885,7 @@ export default function Alerts() {
                     <th style={{ width: 152 }}>Time</th>
                     <th style={{ width: 102 }}>Severity</th>
                     <th>Attack</th>
-                    <th style={{ width: 118 }}>Status</th>
-                    <th style={{ width: 210 }}>Source → Target</th>
+                    <th style={{ width: 190 }}>Source</th>
                     <th style={{ width: 116, textAlign: 'right' }} aria-label="Actions" />
                   </tr>
                 </thead>
@@ -950,11 +896,8 @@ export default function Alerts() {
                     const sev = severity(a.type);
                     const isFresh = grp.items.some((item) => freshIds.has(item.id));
                     const isDeepLinked = grp.items.some((item) => highlightedId === item.id);
-                    const st = local[a.id] ?? a.status ?? 'new';
-                    const showStatusBadge = st !== 'new' || isStillRecentNew(st, a.time);
                     const activeBlock = activeMap.get(a.src);
                     const tp = formatTimeParts(a.time);
-                    const dest = `${a.dst || '-'}${a.dport && a.dport !== '-' ? ':' + a.dport : ''}`;
                     const friendly = plainName(a.type, a);
                     const showTech = friendly.toLowerCase() !== String(a.type || '').toLowerCase();
 
@@ -985,6 +928,7 @@ export default function Alerts() {
                         </td>
                         <td className="alerts-type-cell">
                           <div className="alerts-type-wrap">
+                            <span className="mono" style={{ opacity: 0.6, fontSize: 12 }}>#{a.id}</span>
                             <span className="alert-plain-title">{friendly}</span>
                             {count > 1 && (
                               <span className="alerts-group-badge mono" title={`${count} repeated alerts within 10 minutes`}>
@@ -994,22 +938,12 @@ export default function Alerts() {
                           </div>
                           {showTech && <span className="alert-tech-sub">{a.type}</span>}
                         </td>
-                        <td>
-                          {showStatusBadge ? (
-                            <span className={'status-pill ' + st}>
-                              <i /> {st}
-                            </span>
-                          ) : (
-                            <span className="mono" style={{ color: 'var(--text-2)', fontSize: 12 }}>—</span>
-                          )}
-                        </td>
                         <td className="mono alerts-srcdst-cell">
                           <div className="alerts-ip-stack">
                             <div className="alerts-ip-src-line">
                               <span className="alerts-ip-src">{a.src || '—'}</span>
                               {activeBlock && <BlockedIpChip blockRow={activeBlock} />}
                             </div>
-                            <span className="alerts-ip-dst">→ {dest}</span>
                           </div>
                         </td>
                         <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -1040,10 +974,7 @@ export default function Alerts() {
                 const sev = severity(a.type);
                 const isFresh = grp.items.some((item) => freshIds.has(item.id));
                 const isDeepLinked = grp.items.some((item) => highlightedId === item.id);
-                const st = local[a.id] ?? a.status ?? 'new';
-                const showStatusBadge = st !== 'new' || isStillRecentNew(st, a.time);
                 const tp = formatTimeParts(a.time);
-                const dest = `${a.dst || '-'}${a.dport && a.dport !== '-' ? ':' + a.dport : ''}`;
                 const friendly = plainName(a.type, a);
                 const showTech = friendly.toLowerCase() !== String(a.type || '').toLowerCase();
 
@@ -1065,13 +996,9 @@ export default function Alerts() {
                     <div className="alerts-mcard-top" style={{ cursor: 'pointer' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <SeverityBadge level={sev} />
+                        <span className="mono" style={{ opacity: 0.6, fontSize: 12 }}>#{a.id}</span>
                         {count > 1 && (
                           <span className="alerts-group-badge mono">x{count}</span>
-                        )}
-                        {showStatusBadge && (
-                          <span className={'status-pill ' + st}>
-                            <i /> {st}
-                          </span>
                         )}
                       </div>
                       <div className="mono" title={formatAbsoluteTime(a.time)} style={{ textAlign: 'right' }}>
@@ -1086,7 +1013,7 @@ export default function Alerts() {
                     </div>
 
                     <div className="alerts-mcard-ips mono">
-                      <span>{a.src || '-'} → {dest}</span>
+                      <span>{a.src || '—'}</span>
                       {activeMap.get(a.src) && <BlockedIpChip blockRow={activeMap.get(a.src)} />}
                     </div>
 
@@ -1138,12 +1065,10 @@ export default function Alerts() {
       {activeModalGroup && (
         <AlertDetailsModal
           group={activeModalGroup}
-          status={local[activeModalGroup.primary.id] ?? activeModalGroup.primary.status ?? 'new'}
           activeBlock={activeMap.get(activeModalGroup.primary.src)}
           isViewer={isViewer}
           protectionMode={protectionMode}
           token={token}
-          statusMsg={msg}
           onClose={closeDetails}
           onBlocked={(created, fallbackIp) => {
             const ip = created?.ip || fallbackIp || '';
@@ -1151,7 +1076,6 @@ export default function Alerts() {
             if (ip) setBlockToastIp(ip);
           }}
           onUnblock={(blk) => unblockIp(blk)}
-          onMarkInvestigated={(id) => changeStatus(id, 'investigating')}
         />
       )}
     </div>

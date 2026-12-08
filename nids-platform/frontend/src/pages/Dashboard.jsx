@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef, Fragment } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { usePolling, severity, plainName, getAdvice } from '../utils';
+import { usePolling, severity, plainName } from '../utils';
 import { alertsApi } from '../api';
 import { useAuth } from '../AuthContext';
 import { CountUp, Skeleton, ErrorBox, Empty, SeverityBadge } from '../ui';
@@ -39,7 +39,6 @@ export default function Dashboard() {
   const recent = usePolling('/?limit=200');
   const sensor = usePolling('/sensor', 5000);
 
-  const [openId, setOpenId] = useState(null);
   const [freshIds, setFreshIds] = useState(new Set());
   const [hoverIdx, setHoverIdx] = useState(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -293,9 +292,6 @@ export default function Dashboard() {
           <div className="stat-value">
             <CountUp value={total} />
           </div>
-          <div className="kpi-sub">
-            {total === 0 ? 'No alerts recorded yet' : 'View all recorded detections →'}
-          </div>
         </Link>
 
         <Link to="/alerts?sev=Critical" className="card kpi-card kpi-link">
@@ -310,9 +306,6 @@ export default function Dashboard() {
           <div className="stat-value" style={{ color: critical > 0 ? 'var(--danger)' : 'var(--text)' }}>
             <CountUp value={critical} />
           </div>
-          <div className="kpi-sub">
-            {critical === 0 ? 'No critical threats' : 'Filter critical threats →'}
-          </div>
         </Link>
 
         <Link to="/alerts" className="card kpi-card kpi-link">
@@ -325,9 +318,6 @@ export default function Dashboard() {
           </div>
           <div className="stat-value">
             <CountUp value={lastHourCount} />
-          </div>
-          <div className="kpi-sub">
-            {lastHourCount === 0 ? 'Quiet in the last 60 minutes' : 'Alerts in the last 60 minutes'}
           </div>
         </Link>
 
@@ -355,10 +345,7 @@ export default function Dashboard() {
       {/* 3. ALERTS-PER-HOUR CHART CARD */}
       <section className="card">
         <div className="band-head">
-          <div>
-            <div className="stat-label">Alerts per hour (last 12 hours)</div>
-            <p className="band-sub">Hourly activity based on recent detections.</p>
-          </div>
+          <div className="stat-label">Alerts per hour (last 12 hours)</div>
           {hoverIdx !== null && hourBars[hoverIdx] ? (
             <span className="badge mono" style={{ color: 'var(--accent)', background: 'var(--accent-soft)' }}>
               {hourBars[hoverIdx].label} · {hourBars[hoverIdx].n} {hourBars[hoverIdx].n === 1 ? 'alert' : 'alerts'}
@@ -444,13 +431,10 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* 4. RECENT ALERTS CARD (divider-separated rows) */}
+      {/* 4. RECENT ALERTS CARD (compact 3-row summary) */}
       <section className="card">
         <div className="band-head">
-          <div>
-            <div className="stat-label">Recent Alerts</div>
-            <p className="band-sub">Click any row for plain-English details and next steps.</p>
-          </div>
+          <div className="stat-label">Recent Alerts</div>
           <Link to="/alerts" className="view-all">View all alerts →</Link>
         </div>
 
@@ -458,69 +442,33 @@ export default function Dashboard() {
           <Empty title="No alerts yet" note="Detections from your sensor will appear here automatically." />
         ) : (
           <div className="dash-recent-list">
-            {alerts.slice(0, 8).map((a) => {
+            {alerts.slice(0, 3).map((a) => {
               const sev = severity(a.type);
-              const isOpen = openId === a.id;
               const isFresh = freshIds.has(a.id);
-              const adv = getAdvice(a.type);
               const friendly = plainName(a.type, a);
-              const showTech = friendly.toLowerCase() !== String(a.type || '').toLowerCase();
               return (
-                <Fragment key={a.id}>
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setOpenId(isOpen ? null : a.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setOpenId(isOpen ? null : a.id);
-                      }
-                    }}
-                    className={'dash-recent-row' + (isFresh ? ' row-flash' : '')}
-                  >
-                    <SeverityBadge level={sev} />
-                    <div style={{ minWidth: 0 }}>
-                      <span className="alert-plain-title">{friendly}</span>
-                      {showTech && <span className="alert-tech-sub">{a.type}</span>}
-                    </div>
-                    <span className="dash-recent-ip mono">
-                      {a.src} → {a.dst}{a.dport && a.dport !== '-' ? ':' + a.dport : ''}
+                <Link
+                  key={a.id}
+                  to={`/alerts?alert=${a.id}`}
+                  className={'dash-recent-row' + (isFresh ? ' row-flash' : '')}
+                  style={{ gridTemplateColumns: 'auto 1fr auto', textDecoration: 'none', color: 'inherit' }}
+                >
+                  <SeverityBadge level={sev} />
+                  <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className="mono" style={{ opacity: 0.6, fontSize: 12, flexShrink: 0 }}>
+                      #{a.id}
                     </span>
-                    <span className="dash-recent-time mono" title={formatAbsoluteTime(a.time)}>
-                      {timeAgo(a.time)}
-                    </span>
-                    <span className="alerts-row-action mono">
-                      {isOpen ? 'Hide' : 'Details ›'}
+                    <span
+                      className="alert-plain-title"
+                      style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    >
+                      {friendly}
                     </span>
                   </div>
-
-                  {isOpen && (
-                    <div className="dash-recent-expand">
-                      <div className="dash-advice-grid">
-                        <div>
-                          <small className="mono" style={{ color: 'var(--text-2)' }}>WHAT HAPPENED</small>
-                          <p style={{ marginTop: 4 }}>{adv.what}</p>
-                        </div>
-                        <div>
-                          <small className="mono" style={{ color: 'var(--text-2)' }}>WHY IT MATTERS</small>
-                          <p style={{ marginTop: 4 }}>{adv.risk}</p>
-                        </div>
-                      </div>
-                      <div className="dash-advice-actions" style={{ marginTop: 12 }}>
-                        <small className="mono" style={{ color: 'var(--text-2)' }}>WHAT TO DO</small>
-                        <ul style={{ marginTop: 4, paddingLeft: 18 }}>
-                          {adv.actions.map((act) => <li key={act}>{act}</li>)}
-                        </ul>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
-                        <Link to={`/assistant?alert=${a.id}`} onClick={(e) => e.stopPropagation()} style={{ fontWeight: 600 }}>
-                          Explain with AI →
-                        </Link>
-                      </div>
-                    </div>
-                  )}
-                </Fragment>
+                  <span className="dash-recent-time mono" title={formatAbsoluteTime(a.time)}>
+                    {timeAgo(a.time)}
+                  </span>
+                </Link>
               );
             })}
           </div>

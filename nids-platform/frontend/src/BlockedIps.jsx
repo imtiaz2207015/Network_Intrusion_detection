@@ -24,50 +24,35 @@ export function isPendingApply(row) {
 
 export function pendingBadgeLabel(row) {
   const act = String(row?.pending_action || 'block').toLowerCase();
-  if (act === 'unblock') return 'Waiting for sensor (unblock)';
-  if (act === 'expire') return 'Waiting for sensor (expiry)';
-  return 'Waiting for sensor';
+  if (act === 'unblock') return 'Pending unblock';
+  if (act === 'expire') return 'Pending expiry';
+  return 'Pending sync';
 }
 
-export function formatBlockActor(row, currentUsername = '') {
+export function formatBlockActor(row) {
   const src = String(row?.source || '').toLowerCase();
-  const blk = String(row?.blocked_by || '').trim();
-  const blkLow = blk.toLowerCase();
-  const res = String(row?.resolved_by || '').trim();
-  const resLow = res.toLowerCase();
-  const st = String(row?.status || '').toLowerCase();
+  const blkLow = String(row?.blocked_by || '').trim().toLowerCase();
 
-  // Policy-engine / system-expired / auto-blocked rows always attribute consistently to 'system'
-  if (
-    src === 'auto' ||
-    blkLow === 'auto' ||
-    blkLow === 'system' ||
-    st === 'expired' ||
-    resLow === 'system' ||
-    resLow === 'auto'
-  ) {
+  if (src === 'auto' || blkLow === 'auto' || blkLow === 'system') {
     return 'system';
   }
-  return currentUsername || res || blk || '—';
+  return 'user';
 }
 
 export function parseReasonDisplay(r) {
   const raw = String(r?.reason || r?.attack_type || r?.type || '').trim();
   if (!raw || raw.toLowerCase() === 'manual block') {
     return {
-      title: r?.alert_id ? `Alert #${r.alert_id} response` : 'Direct IP block',
+      title: r?.alert_id ? `Alert #${r.alert_id}` : 'Direct IP block',
       sub: '',
       includesAlertId: Boolean(r?.alert_id),
     };
   }
   const baseAttack = raw.replace(/\s*\(Alert\s*#\d+\)\s*$/i, '').split(/\s+x\d+\b/i)[0].trim();
-  const friendly = plainName(baseAttack);
-  const cleanedRaw = raw.replace(/\s*\(Alert\s*#\d+\)\s*$/i, '').trim();
-  const showSub = cleanedRaw && cleanedRaw.toLowerCase() !== friendly.toLowerCase();
   return {
-    title: friendly,
-    sub: showSub ? cleanedRaw : '',
-    includesAlertId: false,
+    title: baseAttack || (r?.alert_id ? `Alert #${r.alert_id}` : 'Direct IP block'),
+    sub: '',
+    includesAlertId: !baseAttack && Boolean(r?.alert_id),
   };
 }
 
@@ -445,12 +430,7 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
   return (
     <section id={id} className="card blk-section-card" aria-labelledby={`${id}-heading`}>
       <div className="band-head">
-        <div>
-          <h3 id={`${id}-heading`}>Blocked IPs</h3>
-          <p className="band-sub">
-            Devices currently blocked from reaching your network.
-          </p>
-        </div>
+        <h3 id={`${id}-heading`}>Blocked IPs</h3>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span className="badge mono">
             {activeList.length} active
@@ -513,9 +493,10 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
                 {visibleActive.map((r) => {
                   const leftStr = formatRemaining(r.liveSeconds, r.status);
                   const isExpired = leftStr === 'expired';
-                  const tp = formatTimeParts(r.blocked_at);
                   const reason = parseReasonDisplay(r);
                   const actor = formatBlockActor(r, user?.username);
+                  const pending = isPendingApply(r);
+                  const isRequestedAction = pending && r.pending_action && r.pending_action !== 'block';
                   return (
                     <tr key={r.id}>
                       <td className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
@@ -531,12 +512,9 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
                         )}
                       </td>
                       <td>
-                        <span style={{ display: 'block', fontSize: 13 }}>Blocked by {actor}</span>
-                        {r.blocked_at && (
-                          <span className="alerts-time-age mono" title={formatAbsoluteTime(r.blocked_at)}>
-                            {tp.date}{tp.age ? ` · ${tp.age}` : ''}
-                          </span>
-                        )}
+                        <span style={{ display: 'block', fontSize: 13 }}>
+                          {pending ? `Requested by ${actor}` : `Blocked by ${actor}`}
+                        </span>
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         {isPendingApply(r) ? (
@@ -556,11 +534,11 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
                         <button
                           type="button"
                           className="btn ghost sm blk-unblock-btn"
-                          disabled={isPendingApply(r) && r.pending_action && r.pending_action !== 'block'}
+                          disabled={isRequestedAction}
                           onClick={() => unblockIp(r)}
                           aria-label={`Unblock ${r.ip}`}
                         >
-                          {isPendingApply(r) && r.pending_action && r.pending_action !== 'block' ? 'Queued' : 'Unblock'}
+                          {isRequestedAction ? 'Requested' : 'Unblock'}
                         </button>
                       </td>
                     </tr>
@@ -575,9 +553,10 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
             {visibleActive.map((r) => {
               const leftStr = formatRemaining(r.liveSeconds, r.status);
               const isExpired = leftStr === 'expired';
-              const tp = formatTimeParts(r.blocked_at);
               const reason = parseReasonDisplay(r);
               const actor = formatBlockActor(r, user?.username);
+              const pending = isPendingApply(r);
+              const isRequestedAction = pending && r.pending_action && r.pending_action !== 'block';
               return (
                 <div key={r.id} className="blk-mobile-card">
                   <div className="blk-mobile-top">
@@ -597,21 +576,17 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
                     {reason.sub && <span className="alert-tech-sub">{reason.sub}</span>}
                   </div>
                   <div className="blk-mobile-meta">
-                    <span>Blocked by <b>{actor}</b></span>
-                    {r.blocked_at && (
-                      <span className="mono" title={formatAbsoluteTime(r.blocked_at)}>
-                        {tp.date}{tp.age ? ` · ${tp.age}` : ''}
-                      </span>
-                    )}
+                    <span>{pending ? 'Requested' : 'Blocked'} by <b>{actor}</b></span>
                   </div>
                   <button
                     type="button"
                     className="btn ghost sm blk-unblock-btn"
                     style={{ width: '100%', marginTop: 6 }}
+                    disabled={isRequestedAction}
                     onClick={() => unblockIp(r)}
                     aria-label={`Unblock ${r.ip}`}
                   >
-                    Unblock {r.ip}
+                    {isRequestedAction ? 'Requested' : `Unblock ${r.ip}`}
                   </button>
                 </div>
               );
@@ -638,7 +613,6 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
           {(showHistory || activeList.length === 0) && (
             <div className="blk-history-list">
               {visibleHistory.map((h) => {
-                const tp = formatTimeParts(h.resolved_at || h.blocked_at);
                 const actor = formatBlockActor(h, user?.username);
                 return (
                   <div key={h.id} className="blk-history-row">
@@ -646,11 +620,6 @@ export function BlockedIpsSection({ blockedState, compact = false, id = 'blocked
                     <span className="blk-history-badge mono">{h.status}</span>
                     <span className="blk-history-meta">
                       Blocked by {actor}
-                      {(h.resolved_at || h.blocked_at) ? (
-                        <span className="mono" title={formatAbsoluteTime(h.resolved_at || h.blocked_at)}>
-                          {' '}· {tp.date}{tp.age ? ` (${tp.age})` : ''}
-                        </span>
-                      ) : ''}
                     </span>
                   </div>
                 );

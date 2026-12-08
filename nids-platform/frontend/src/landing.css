@@ -214,9 +214,7 @@
 .lp-model-card,
 .lp-ai-box,
 .lp-cta-box {
-  background: color-mix(in srgb, var(--card) 86%, transparent) !important;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--card) !important;
 }
 
 .lp-eyebrow {
@@ -607,7 +605,12 @@
 .lp-pipe-node.active {
   border-color: var(--accent);
   box-shadow: none;
-  transform: translateY(-4px);
+}
+.lp-preview-list {
+  min-height: 224px;
+}
+.lp-ai-body {
+  min-height: 156px;
 }
 .lp-pipe-top {
   display: flex;

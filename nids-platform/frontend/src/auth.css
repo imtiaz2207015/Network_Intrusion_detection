@@ -73,7 +73,14 @@
 }
 .sp-mlogo { display: none; margin-bottom: 20px; }
 
-.sp-mid { text-align: center; margin: 4px 0; }
+.sp-mid {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  margin: 4px 0;
+}
 
 /* Network Monitor Visual */
 .radar {
@@ -209,6 +216,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  min-height: 660px;
   padding: 54px 40px 44px;
   border-radius: 0 var(--radius) var(--radius) 0;
   background: var(--card);
@@ -235,7 +243,6 @@
 .sp-form {
   width: 100%;
   max-width: 350px;
-  animation: form-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @keyframes form-in {
   from { opacity: 0; transform: translateY(16px); }

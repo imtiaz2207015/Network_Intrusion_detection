@@ -1,3 +1,6 @@
+html {
+  scrollbar-gutter: stable;
+}
 body {
   color: var(--text);
   font-family: var(--font-sans);

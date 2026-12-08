@@ -583,10 +583,9 @@ def run_tests(alert_mod, analytics_mod):
     assert r_blk_a.status_code == 201
     bid_a = r_blk_a.get_json()["id"]
 
-    # Test 2: User B attempts GET/PATCH/POST on A's alert id, blocking A's alert, unblocking A's block -> all 404
+    # Test 2: User B attempts GET/DELETE/POST on A's alert id, blocking A's alert, unblocking A's block -> all 404
     assert alert_client.get(f"/{aid_a}", headers={"Authorization": f"Bearer {tok_b}"}).status_code == 404
-    assert alert_client.patch(f"/{aid_a}", headers={"Authorization": f"Bearer {tok_b}"}, json={"status": "resolved"}).status_code == 404
-    assert alert_client.patch(f"/{aid_a}/status", headers={"Authorization": f"Bearer {tok_b}"}, json={"status": "resolved"}).status_code == 404
+    assert alert_client.delete(f"/{aid_a}", headers={"Authorization": f"Bearer {tok_b}"}).status_code == 404
     assert alert_client.post(f"/{aid_a}/explain", headers={"Authorization": f"Bearer {tok_b}"}).status_code == 404
     assert alert_client.post("/block-ip", headers={"Authorization": f"Bearer {tok_b}"}, json={"ip": "203.0.113.77", "alert_id": aid_a}).status_code == 404
     assert alert_client.post(f"/blocked-ips/{bid_a}/unblock", headers={"Authorization": f"Bearer {tok_b}"}).status_code == 404

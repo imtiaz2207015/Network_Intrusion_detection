@@ -45,7 +45,7 @@ const PIPELINE = [
   },
   {
     step: '03',
-    title: 'Intrusion Alerts & Triage',
+    title: 'Clear Intrusion Alerts',
     tag: 'AI Incident Assistant',
     desc: 'Translates raw detections into plain-English alert summaries, severity rankings, and step-by-step remediation guidance.',
     icon: (
@@ -380,11 +380,6 @@ export default function Landing() {
               See How It Works
             </a>
           </div>
-          <div className="lp-hero-tags mono">
-            <span>✓ Real-Time Intrusion Alerts</span>
-            <span>✓ AI Incident Assistant</span>
-            <span>✓ Automated IP Blocking</span>
-          </div>
         </div>
 
         {/* Mini Dashboard Preview Window */}
@@ -483,7 +478,7 @@ export default function Landing() {
         </div>
         <div className="lp-counter-item">
           <div className="lp-counter-val mono">
-            <ScrollCount value={5} suffix=" Core + ML" />
+            <ScrollCount value={5} suffix=" Core" />
           </div>
           <div className="lp-counter-lbl">Intrusion &amp; Anomaly Detection Categories</div>
         </div>
@@ -494,9 +489,8 @@ export default function Landing() {
           <div className="lp-counter-lbl">Automated &amp; Manual IP Firewall Blocking</div>
         </div>
         <div className="lp-counter-item">
-          <div className="lp-counter-val mono lp-status-online">
-            <span className="lp-pulse-dot" />
-            AI TRIAGE
+          <div className="lp-counter-val mono">
+            AI Guide
           </div>
           <div className="lp-counter-lbl">
             Plain-English Explanations &amp; Guided Fixes
@@ -527,10 +521,9 @@ export default function Landing() {
                 tabIndex={0}
                 onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setActiveStep(i)}
               >
-                <div className="lp-pipe-top">
+                <div className="lp-pipe-top" style={{ justifyContent: 'flex-start', gap: 10 }}>
                   <span className="lp-pipe-num mono">{item.step}</span>
                   <div className="lp-pipe-icon">{item.icon}</div>
-                  <span className="lp-pipe-tag mono">{item.tag}</span>
                 </div>
                 <h3>{item.title}</h3>
                 <p>{item.desc}</p>
@@ -578,7 +571,7 @@ export default function Landing() {
       <section className="lp-sec">
         <div className="lp-sec-head reveal">
           <span className="lp-kicker mono">AI SOC ASSISTANT</span>
-          <h2>Instant Plain-English Incident Triage</h2>
+          <h2>Instant Plain-English Alert Guide</h2>
           <p className="sub">
             Select any sample detection below to watch how the AI Assistant explains what happened, why it matters, and how to mitigate it.
           </p>

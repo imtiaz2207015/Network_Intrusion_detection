@@ -27,6 +27,7 @@ export default function BlockedIps() {
 
   const [histFilter, setHistFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(HISTORY_PAGE_SIZE);
+  const [showHistory, setShowHistory] = useState(false);
 
   const expiredCount = useMemo(
     () => historyList.filter((r) => String(r.status || '').toLowerCase() === 'expired').length,
@@ -95,9 +96,6 @@ export default function BlockedIps() {
           <div className="band-head">
             <div>
               <h3 id="active-blocks-heading">Active blocks</h3>
-              <p className="band-sub">
-                IP addresses currently blocked, with live expiration timers.
-              </p>
             </div>
             <span className="badge mono">{activeList.length} active</span>
           </div>
@@ -142,8 +140,9 @@ export default function BlockedIps() {
                       const leftStr = formatRemaining(r.liveSeconds, r.status);
                       const isExpired = leftStr === 'expired';
                       const reason = parseReasonDisplay(r);
-                      const tp = formatTimeParts(r.blocked_at);
                       const actor = formatBlockActor(r, user?.username);
+                      const pending = isPendingApply(r);
+                      const isRequestedAction = pending && r.pending_action && r.pending_action !== 'block';
                       return (
                         <tr key={r.id}>
                           <td className="mono" style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>
@@ -169,12 +168,9 @@ export default function BlockedIps() {
                             )}
                           </td>
                           <td style={{ whiteSpace: 'nowrap' }}>
-                            <span style={{ display: 'block', fontSize: 13 }}>Blocked by {actor}</span>
-                            {r.blocked_at && (
-                              <span className="alerts-time-age mono" title={formatAbsoluteTime(r.blocked_at)}>
-                                {tp.date}{tp.age ? ` · ${tp.age}` : ''}
-                              </span>
-                            )}
+                            <span style={{ display: 'block', fontSize: 13 }}>
+                              {pending ? `Requested by ${actor}` : `Blocked by ${actor}`}
+                            </span>
                           </td>
                           <td style={{ whiteSpace: 'nowrap' }}>
                             {isPendingApply(r) ? (
@@ -197,11 +193,11 @@ export default function BlockedIps() {
                             <button
                               type="button"
                               className="btn ghost sm blk-unblock-btn"
-                              disabled={isPendingApply(r) && r.pending_action && r.pending_action !== 'block'}
+                              disabled={isRequestedAction}
                               onClick={() => unblockIp(r)}
                               aria-label={`Unblock ${r.ip}`}
                             >
-                              {isPendingApply(r) && r.pending_action && r.pending_action !== 'block' ? 'Queued' : 'Unblock'}
+                              {isRequestedAction ? 'Requested' : 'Unblock'}
                             </button>
                           </td>
                         </tr>
@@ -217,8 +213,9 @@ export default function BlockedIps() {
                   const leftStr = formatRemaining(r.liveSeconds, r.status);
                   const isExpired = leftStr === 'expired';
                   const reason = parseReasonDisplay(r);
-                  const tp = formatTimeParts(r.blocked_at);
                   const actor = formatBlockActor(r, user?.username);
+                  const pending = isPendingApply(r);
+                  const isRequestedAction = pending && r.pending_action && r.pending_action !== 'block';
                   return (
                     <div key={r.id} className="blk-mobile-card">
                       <div className="blk-mobile-top">
@@ -247,26 +244,22 @@ export default function BlockedIps() {
                         {reason.sub && <span className="alert-tech-sub">{reason.sub}</span>}
                       </div>
                       <div className="blk-mobile-meta">
-                        <span>Blocked by <b>{actor}</b></span>
+                        <span>{pending ? 'Requested' : 'Blocked'} by <b>{actor}</b></span>
                         {r.alert_id && !reason.includesAlertId && (
                           <Link to={`/alerts?alert=${r.alert_id}`} className="mono blk-alert-link">
                             Alert #{r.alert_id} →
                           </Link>
                         )}
                       </div>
-                      {r.blocked_at && (
-                        <div className="blk-mobile-meta mono" title={formatAbsoluteTime(r.blocked_at)}>
-                          <span>{tp.date}{tp.age ? ` · ${tp.age}` : ''}</span>
-                        </div>
-                      )}
                       <button
                         type="button"
                         className="btn ghost sm blk-unblock-btn"
                         style={{ width: '100%', marginTop: 6 }}
+                        disabled={isRequestedAction}
                         onClick={() => unblockIp(r)}
                         aria-label={`Unblock ${r.ip}`}
                       >
-                        Unblock
+                        {isRequestedAction ? 'Requested' : 'Unblock'}
                       </button>
                     </div>
                   );
@@ -277,51 +270,54 @@ export default function BlockedIps() {
         </section>
       )}
 
-      {/* History Section (hidden when both active and history are completely empty so we don't show two empty states) */}
-      {(loading || sortedHistory.length > 0) && (
-      <section className="card blk-section-card" aria-labelledby="history-blocks-heading">
-        <div className="band-head">
-          <div>
+      {/* Collapsible History Section (folded by default) */}
+      {!loading && sortedHistory.length > 0 && (
+        <section className="card blk-section-card" aria-labelledby="history-blocks-heading">
+          <div className="band-head" style={{ marginBottom: showHistory ? undefined : 0 }}>
             <h3 id="history-blocks-heading">History</h3>
-            <p className="band-sub">
-              Previously blocked devices that have expired or been unblocked.
-            </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              {showHistory && (
+                <div className="alerts-sev-row" role="group" aria-label="Filter block history" style={{ margin: 0 }}>
+                  {[
+                    { key: 'all', label: 'All', count: sortedHistory.length },
+                    { key: 'expired', label: 'Expired', count: expiredCount },
+                    { key: 'unblocked', label: 'Unblocked', count: unblockedCount },
+                  ].map((chip) => {
+                    const active = histFilter === chip.key;
+                    return (
+                      <button
+                        key={chip.key}
+                        type="button"
+                        aria-pressed={active}
+                        className={'alerts-sev-pill' + (active ? ' active' : '')}
+                        onClick={() => selectHistFilter(chip.key)}
+                      >
+                        <span>{chip.label}</span>
+                        <span className="mono alerts-sev-pill-count">{chip.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <button
+                type="button"
+                className="btn ghost sm"
+                aria-expanded={showHistory}
+                onClick={() => setShowHistory((v) => !v)}
+              >
+                {showHistory ? 'Hide history ▴' : `Show history (${sortedHistory.length}) ▾`}
+              </button>
+            </div>
           </div>
-          <div className="alerts-sev-row" role="group" aria-label="Filter block history" style={{ margin: 0 }}>
-            {[
-              { key: 'all', label: 'All', count: sortedHistory.length },
-              { key: 'expired', label: 'Expired', count: expiredCount },
-              { key: 'unblocked', label: 'Unblocked', count: unblockedCount },
-            ].map((chip) => {
-              const active = histFilter === chip.key;
-              return (
-                <button
-                  key={chip.key}
-                  type="button"
-                  aria-pressed={active}
-                  className={'alerts-sev-pill' + (active ? ' active' : '')}
-                  onClick={() => selectHistFilter(chip.key)}
-                >
-                  <span>{chip.label}</span>
-                  <span className="mono alerts-sev-pill-count">{chip.count}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
 
-        {loading ? (
-          <div style={{ display: 'grid', gap: 10 }}>
-            {[0, 1, 2].map((i) => <Skeleton key={i} h={42} r={8} />)}
-          </div>
-        ) : filteredHistory.length === 0 ? (
+          {showHistory && (filteredHistory.length === 0 ? (
           <Empty
             title={sortedHistory.length === 0 ? 'No block history yet' : `No ${histFilter} entries`}
             note="Expired and manually unblocked IPs will appear here newest first."
           />
         ) : (
           <>
-            {/* Desktop History Table (clean 5 columns) */}
+            {/* Desktop History Table (clean 4 columns) */}
             <div className="table-scroll-wrap blk-desktop-table">
               <table className="table">
                 <thead>
@@ -330,15 +326,12 @@ export default function BlockedIps() {
                     <th>Reason</th>
                     <th>Status</th>
                     <th>Activity</th>
-                    <th>Time</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visibleHistory.map((h) => {
-                    const stamp = h.resolved_at || h.blocked_at;
                     const st = String(h.status || 'expired').toLowerCase();
                     const reason = parseReasonDisplay(h);
-                    const tp = formatTimeParts(stamp);
                     const actor = formatBlockActor(h, user?.username);
                     return (
                       <tr key={h.id}>
@@ -372,10 +365,6 @@ export default function BlockedIps() {
                             Blocked by {actor}
                           </span>
                         </td>
-                        <td className="mono alerts-time-cell" title={formatAbsoluteTime(stamp)}>
-                          <span className="alerts-time-main">{tp.date}</span>
-                          {tp.age && <span className="alerts-time-age">{tp.age}</span>}
-                        </td>
                       </tr>
                     );
                   })}
@@ -386,10 +375,8 @@ export default function BlockedIps() {
             {/* Mobile History Cards */}
             <div className="blk-mobile-cards">
               {visibleHistory.map((h) => {
-                const stamp = h.resolved_at || h.blocked_at;
                 const st = String(h.status || 'expired').toLowerCase();
                 const reason = parseReasonDisplay(h);
-                const tp = formatTimeParts(stamp);
                 const actor = formatBlockActor(h, user?.username);
                 return (
                   <div key={h.id} className="blk-mobile-card">
@@ -417,11 +404,6 @@ export default function BlockedIps() {
                         </Link>
                       )}
                     </div>
-                    {stamp && (
-                      <div className="blk-mobile-meta mono" title={formatAbsoluteTime(stamp)}>
-                        <span>{tp.date}{tp.age ? ` · ${tp.age}` : ''}</span>
-                      </div>
-                    )}
                   </div>
                 );
               })}
@@ -439,8 +421,8 @@ export default function BlockedIps() {
               </div>
             )}
           </>
-        )}
-      </section>
+          ))}
+        </section>
       )}
     </div>
   );

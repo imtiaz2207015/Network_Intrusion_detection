@@ -125,7 +125,6 @@ for _x in (os.environ.get("BLOCK_ALLOWLIST") or "").split(","):
 
 LIVE_STATUSES = ("active", "unblock_requested", "pending_apply")
 PENDING_COMMAND_TTL_SECONDS = 7 * 86400  # 7 days: stale unapplied pending commands are marked expired_stale
-STATUSES = ("new", "investigating", "resolved")
 _legacy_migrated = False
 
 
@@ -1386,18 +1385,23 @@ def list_alerts():
     if a.get("type"):
         where.append("type LIKE %s")
         params.append(a["type"] + "%")
-    if a.get("status"):
-        where.append("status = %s")
-        params.append(a["status"])
     src_f = (a.get("source") or "").strip().lower()
     if src_f == "suricata":
         where.append("source = 'suricata'")
     elif src_f in ("sensor", "ml_rules", "ml"):
         where.append("(source IS NULL OR source != 'suricata')")
     if a.get("q"):
-        like = "%" + a["q"] + "%"
-        where.append("(type LIKE %s OR src LIKE %s OR dst LIKE %s OR detail LIKE %s OR COALESCE(signature, '') LIKE %s)")
-        params += [like] * 5
+        raw_q = a["q"].strip()
+        q_id = raw_q.lstrip("#").strip()
+        like = "%" + raw_q + "%"
+        if q_id.isdigit():
+            where.append(
+                "(id = %s OR CAST(id AS TEXT) LIKE %s OR type LIKE %s OR src LIKE %s OR dst LIKE %s OR detail LIKE %s OR COALESCE(signature, '') LIKE %s)"
+            )
+            params += [int(q_id), "%" + q_id + "%"] + [like] * 5
+        else:
+            where.append("(type LIKE %s OR src LIKE %s OR dst LIKE %s OR detail LIKE %s OR COALESCE(signature, '') LIKE %s)")
+            params += [like] * 5
     w = "WHERE " + " AND ".join(where)
     limit = num("limit", 50, 1, 200)
     offset = num("offset", 0, 0, 10**9)
@@ -1408,7 +1412,7 @@ def list_alerts():
     return jsonify(alerts=[_format_alert_row(r) for r in rows], total=total)
 
 
-@app.route("/<int:aid>", methods=["GET", "PUT", "PATCH", "POST", "DELETE"])
+@app.route("/<int:aid>", methods=["GET", "DELETE"])
 @auth_required()
 def single_alert(aid):
     uid = current_uid()
@@ -1417,32 +1421,9 @@ def single_alert(aid):
         return jsonify(error="Alert not found"), 404
     if request.method == "GET":
         return jsonify(_format_alert_row(row))
-    if request.method == "DELETE":
-        query("DELETE FROM alerts WHERE id=%s AND owner_user_id=%s", (aid, uid))
-        db().commit()
-        return jsonify(ok=True)
-    # PUT / PATCH / POST updates status on owned alert
-    s = (request.get_json(silent=True) or {}).get("status")
-    if s not in STATUSES:
-        return jsonify(error="Status must be new, investigating or resolved"), 400
-    query("UPDATE alerts SET status=%s WHERE id=%s AND owner_user_id=%s", (s, aid, uid))
+    query("DELETE FROM alerts WHERE id=%s AND owner_user_id=%s", (aid, uid))
     db().commit()
-    return jsonify(ok=True, status=s)
-
-
-@app.route("/<int:aid>/status", methods=["PUT", "PATCH", "POST"])
-@auth_required("admin", "analyst")
-def set_status(aid):
-    uid = current_uid()
-    row = query("SELECT id FROM alerts WHERE id=%s AND owner_user_id=%s", (aid, uid)).fetchone()
-    if not row:
-        return jsonify(error="Alert not found"), 404
-    s = (request.get_json(silent=True) or {}).get("status")
-    if s not in STATUSES:
-        return jsonify(error="Status must be new, investigating or resolved"), 400
-    query("UPDATE alerts SET status=%s WHERE id=%s AND owner_user_id=%s", (s, aid, uid))
-    db().commit()
-    return jsonify(ok=True, status=s)
+    return jsonify(ok=True)
 
 
 @app.get("/stats")

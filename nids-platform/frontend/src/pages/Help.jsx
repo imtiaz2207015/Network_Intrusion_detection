@@ -154,11 +154,8 @@ export default function Help() {
         {/* 1) FAQ Accordion Card */}
         <section className="card" aria-labelledby="faq-heading">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-            <div>
-              <div id="faq-heading" className="stat-label" style={{ marginBottom: 4 }}>
-                Frequently Asked Questions
-              </div>
-              <p className="band-sub">Click or press Enter/Space on any question to view the solution.</p>
+            <div id="faq-heading" className="stat-label">
+              Frequently Asked Questions
             </div>
             <span className="badge mono">{FAQS.length} topics</span>
           </div>
@@ -254,9 +251,6 @@ export default function Help() {
             <span className="help-report-head-text">
               <span id="report-heading" className="help-report-title">
                 Report a problem
-              </span>
-              <span className="help-report-sub">
-                Need more help? Tell us what happened.
               </span>
             </span>
             <span className={'faq-chev' + (reportOpen ? ' open' : '')} aria-hidden="true">
