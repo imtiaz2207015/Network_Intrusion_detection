@@ -87,7 +87,7 @@ export default function Dashboard() {
           /* ignore */
         }
       } else {
-        setCheckMsg('Still offline — make sure the sensor box is plugged into power and connected to the same Wi-Fi.');
+        setCheckMsg('Still offline — run .\\start_laptop_nids.ps1 as Administrator on your laptop and try again.');
       }
     } catch {
       setCheckMsg('Could not reach the sensor status service. Please try again in a moment.');
@@ -219,7 +219,7 @@ export default function Dashboard() {
                 ? 'Detected in the last hour'
                 : bannerMode === 'protected'
                   ? lastThreatText
-                  : 'Connect your Raspberry Pi or local packet sensor to resume real-time traffic inspection'}
+                  : 'Start the local sensor script on your laptop to resume real-time traffic inspection and firewall protection'}
             </p>
           </div>
         </div>

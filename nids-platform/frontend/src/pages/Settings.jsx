@@ -381,16 +381,15 @@ export default function Settings() {
           : 'Never connected';
 
   const quickConnectCmd = [
-    '# Step 1 — Open tunnel from Windows laptop, keep this window open',
-    'ssh -R 8088:127.0.0.1:8088 raspberrypi@<PI_IP>',
+    '# Run PowerShell as Administrator on your Windows laptop:',
+    'cd C:\\Users\\rifaa\\Downloads\\MachineLearningCSV\\MachineLearningCVE',
+    `.\\start_laptop_nids.ps1 -SensorKey "${freshKey || '<YOUR_SENSOR_KEY>'}"`,
     '',
-    '# Step 2 — SSH into Pi from a separate terminal/CMD, replace <PI_IP> with your actual Pi IP address',
-    'ssh raspberrypi@<PI_IP>',
+    '# Check active Windows Firewall blocks anytime:',
+    '.\\start_laptop_nids.ps1 -Status',
     '',
-    '# Step 3 — Start (or refresh) the sensor on the Pi',
-    'cd ~/sensor-deploy/nids-platform',
-    'docker compose -f docker-compose.sensor.yml up -d',
-    'docker restart nids-platform-sensor-1',
+    '# Remove all SentinelIQ firewall rules:',
+    '.\\start_laptop_nids.ps1 -Cleanup',
   ].join('\n');
 
   const regenModal = confirmRegen && (
@@ -530,7 +529,7 @@ export default function Settings() {
 
             <div className="st-connect-block">
               <div className="st-connect-label-row">
-                <small className="mono">Raspberry Pi Sensor</small>
+                <small className="mono">Windows Laptop (Sensor + Firewall)</small>
                 <button
                   type="button"
                   className="btn ghost sm st-copy-sm"

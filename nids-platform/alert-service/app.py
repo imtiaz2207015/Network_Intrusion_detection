@@ -1634,7 +1634,7 @@ def is_sensor_currently_online(uid, now_ts=None):
 
 
 def enqueue_firewall_command(uid, sid, blocked_ip_id, ip, action, target_status, now_ts=None):
-    """Enqueues an ordered pending_apply command (action='block'|'unblock') for pi_enforcer."""
+    """Enqueues an ordered pending_apply command (action='block'|'unblock') for the host firewall enforcer (Windows/Linux)."""
     ts = time.time() if now_ts is None else float(now_ts)
     ts_iso = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     row = query(

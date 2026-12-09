@@ -1,22 +1,22 @@
 export const SENSOR_OFFLINE_GUIDE = {
-  title: 'How to Turn On Your Network Sensor',
+  title: 'How to Turn On Your Laptop Sensor',
   subtitle:
-    'Your personal sensor key lives in Settings > My sensor. Follow these 3 simple steps to bring your protection online:',
+    'Your personal sensor key lives in Settings > Network Sensor. Follow these 3 simple steps to start live detection and Windows Firewall protection:',
   steps: [
     {
       num: 1,
-      title: 'Plug Into Power & Set Your Key',
-      text: 'Connect your SentinelIQ Sensor Box (Raspberry Pi) to a power outlet and configure your personal key from Settings > My sensor.',
+      title: 'Copy Your Sensor Key',
+      text: 'Open Settings > Network Sensor and copy (or regenerate) your personal SENSOR_KEY.',
     },
     {
       num: 2,
-      title: 'Same Wi-Fi / Hotspot',
-      text: 'Make sure the sensor box and your computer are connected to the same Wi-Fi network or hotspot.',
+      title: 'Run Laptop Protection Script',
+      text: 'Open PowerShell as Administrator inside MachineLearningCVE and run .\\start_laptop_nids.ps1 -SensorKey "<YOUR_KEY>".',
     },
     {
       num: 3,
-      title: 'Wait 15 Seconds',
-      text: 'The sensor starts automatically and this dashboard will turn green as soon as it connects.',
+      title: 'Wait 10 Seconds',
+      text: 'Live packet detection and Windows Defender Firewall blocking start immediately and this dashboard turns green.',
     },
   ],
 };
