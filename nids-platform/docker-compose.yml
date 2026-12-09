@@ -87,5 +87,18 @@ services:
       db:
         condition: service_healthy
 
+  db-viewer:
+    build: ./db-viewer
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8089:8080"
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - PG_HOST=db
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pg_data:

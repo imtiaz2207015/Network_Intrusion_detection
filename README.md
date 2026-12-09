@@ -199,8 +199,16 @@ sequenceDiagram
 
 3. Open the interfaces in your browser:
    - **Dashboard:** http://localhost:8088
+   - **Database Explorer (PostgreSQL Web UI):** http://localhost:8089 *(browse `auth_db` and `alerts_db` live)*
    - **Swagger API Docs:** http://localhost:8088/docs/index.html
    - **Model Performance Benchmark:** http://localhost:8088/docs/model-performance.html
+
+   **Direct PostgreSQL Connection Details** (for external tools like pgAdmin, DBeaver, or `psql`):
+   - **Host:** `127.0.0.1` *(or `db` inside Docker)*
+   - **Port:** `5433` *(or `5432` inside Docker)*
+   - **Username:** `nids` *(value of `POSTGRES_USER` in `nids-platform/.env`)*
+   - **Password:** value of `POSTGRES_PASSWORD` in `nids-platform/.env` *(never committed to Git)*
+   - **Databases:** `auth_db` (`users`, `login_log`, `pending_registrations`, ...) and `alerts_db` (`alerts`, `blocked_ips`, `ai_explanations`, `sensors`, `chat_messages`, ...)
 
 ### 2. Raspberry Pi Sensor Container
 
