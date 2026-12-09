@@ -352,7 +352,6 @@ export default function Landing() {
         </div>
 
         <div className="lp-right">
-          <ThemeToggle />
           <Link to="/login" className="lp-btn primary sm lp-nav-cta">
             Login
           </Link>

@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { ThemeToggle } from './ui';
 import './auth.css';
 
 export default function AuthShell({ title, sub, children }) {
@@ -31,7 +30,6 @@ export default function AuthShell({ title, sub, children }) {
       <main className="sp-right">
         <div className="sp-top-actions">
           <Link to="/home" className="sp-back">&larr; Back to website</Link>
-          <ThemeToggle />
         </div>
         <div className="sp-form">
           <div className="sp-mlogo" aria-hidden="true"><span>Sentinel<em>IQ</em></span></div>
