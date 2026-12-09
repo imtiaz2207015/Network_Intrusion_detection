@@ -199,11 +199,6 @@ function AlertDetailsModal({
   }, [a.id]);
   const sev = severity(a.type);
   const adv = getAdvice(a.type);
-  const steps = useMemo(() => {
-    const raw = suggestedSteps(a.type);
-    const filtered = raw.filter((s) => !/\bblock\b/i.test(s));
-    return filtered.length ? filtered : raw;
-  }, [a.type]);
   const tp = formatTimeParts(a.time);
   const protocol = inferProtocol(a);
   const rawSignature = a.signature
@@ -457,14 +452,6 @@ function AlertDetailsModal({
             </div>
           </section>
         )}
-
-        {/* 7. What to do */}
-        <section className="ad-sec">
-          <div className="ad-sec-label">What to do</div>
-          <ol className="ad-steps">
-            {steps.map((s) => <li key={s}>{s}</li>)}
-          </ol>
-        </section>
 
         {blockErr && (
           <div className="help-banner err" role="alert" style={{ fontSize: 13 }}>
