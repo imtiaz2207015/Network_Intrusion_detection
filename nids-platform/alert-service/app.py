@@ -1596,7 +1596,7 @@ def sensors_me():
 
 
 @app.post("/sensors/me/regenerate")
-@auth_required("admin")
+@auth_required()
 def sensors_me_regenerate():
     uid = current_uid()
     raw_key = secrets.token_urlsafe(32)
