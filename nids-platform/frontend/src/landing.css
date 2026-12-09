@@ -453,23 +453,41 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  padding: 9px 10px;
+  height: 54px;
+  padding: 8px 10px;
   border-radius: 10px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   font-size: 12px;
+  overflow: hidden;
   transition: border-color 0.25s, background 0.25s;
 }
 .lp-prev-row.flash {
   border-color: var(--accent-border);
   background: var(--accent-soft);
-  animation: rowSlideIn 0.45s ease;
+  animation: rowSlideIn 0.35s ease;
 }
 @keyframes rowSlideIn {
-  from { opacity: 0.3; transform: translateY(-6px); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0.45; }
+  to { opacity: 1; }
 }
-.lp-prev-main b { display: block; font-size: 12.5px; }
+.lp-prev-main {
+  min-width: 0;
+  overflow: hidden;
+}
+.lp-prev-main b {
+  display: block;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp-prev-main small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .lp-prev-main small {
   display: block;
   color: var(--muted);
@@ -605,12 +623,6 @@
 .lp-pipe-node.active {
   border-color: var(--accent);
   box-shadow: none;
-}
-.lp-preview-list {
-  min-height: 224px;
-}
-.lp-ai-body {
-  min-height: 156px;
 }
 .lp-pipe-top {
   display: flex;
@@ -818,7 +830,7 @@
   font-size: 13px;
   line-height: 1.65;
   color: var(--text);
-  min-height: 124px;
+  min-height: 185px;
 }
 .lp-caret {
   display: inline-block;
@@ -1056,7 +1068,7 @@
   .lp-pipe { grid-template-columns: 1fr; }
   .lp-attack-grid { grid-template-columns: 1fr; }
   .lp-prev-kpis { grid-template-columns: 1fr; }
-  .lp-prev-row { grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; }
+  .lp-prev-row { grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; height: auto; min-height: 76px; }
   .lp-prev-meta { grid-column: 1 / -1; text-align: left; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
   .lp-prev-url { display: none; }
   .lp-nav-cta { display: none; }
