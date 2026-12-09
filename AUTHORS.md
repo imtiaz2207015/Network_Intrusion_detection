@@ -11,16 +11,14 @@
 
 | Name | Roll No. | Primary Contributions |
 | :--- | :--- | :--- |
-| **Tahani Imtiaz** | 2207015 | System architecture, Docker Compose stack & Nginx gateway, Flask microservices (uth-service, lert-service, nalytics-service), PostgreSQL schema & multi-tenant RBAC isolation, TreeSHAP integration, live Scapy sensor & Suricata forwarder, Raspberry Pi iptables enforcer (pi_enforcer.py), automated pytest suites, and compliance documentation. |
-| **Sanzida Alam Jerin** | 2207010 | CICIDS2017 dataset preprocessing & feature selection, Random Forest (78-feature, 23-feature live, 11-class) and Isolation Forest model training/evaluation, React/Vite frontend dashboard UI (Dashboard, Alerts, Blocked IPs, Analytics, AI Assistant, Security Chat, Settings), responsive dark/light theme styling, lab attack testing, and report documentation. |
+| **Tahani Imtiaz** | 2207015 | End-to-end system design and implementation: system architecture, CICIDS2017 dataset preprocessing & ML model training/evaluation (Random Forest & Isolation Forest), live Scapy sensor & Suricata forwarder, Raspberry Pi 5 deployment & `iptables` enforcer (`pi_enforcer.py`), Docker Compose stack & Nginx gateway, Flask microservices (`auth-service`, `alert-service`, `analytics-service`), PostgreSQL schema & multi-tenant isolation, TreeSHAP & AI Assistant/Chat integration, React/Vite frontend dashboard UI & responsive theming, executive PDF reporting, live attack testing, automated `pytest` suites, and compliance documentation. |
+| **Sanzida Alam Jerin** | 2207010 | Secondary Linux (Ubuntu) deployment verification and project report documentation. |
 
 ---
 
 ## Third-Party Libraries & Tools Used
 
-All third-party libraries and tools were verified against installed package metadata and official project pages. See 
-ids-platform/docs/compliance/THIRD_PARTY_LICENSES.md and 
-ids-platform/docs/compliance/licenses_full.csv for the complete 209-entry inventory (including transitive dependencies and copyleft notes).
+All third-party libraries and tools were verified against installed package metadata and official project pages. See `nids-platform/docs/compliance/THIRD_PARTY_LICENSES.md` and `nids-platform/docs/compliance/licenses_full.csv` for the complete 209-entry inventory (including transitive dependencies and copyleft notes).
 
 - **Backend (Python):** Flask (BSD-3-Clause), PyJWT (MIT), gunicorn (MIT), psycopg2-binary (LGPL with exceptions), google-auth (Apache-2.0), requests (Apache-2.0), reportlab (BSD), tzdata (Apache-2.0), pytest (MIT).
 - **ML & Sensor:** scikit-learn (BSD-3-Clause), shap (MIT), joblib (BSD-3-Clause), NumPy (BSD-3-Clause), pandas (BSD-3-Clause), Scapy (GPL-2.0-only), libpcap0.8 (BSD-3-Clause).
