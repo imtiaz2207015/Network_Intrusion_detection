@@ -677,7 +677,6 @@ export default function Alerts() {
 
   function openDetails(id, triggerEl) {
     lastTriggerRef.current = triggerEl || document.activeElement;
-    setMsg('');
     setSelectedId(id);
   }
 
