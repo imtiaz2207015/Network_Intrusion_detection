@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Starts SentinelIQ Live Sensor + Windows Defender Firewall Enforcer directly on this Windows laptop (no Raspberry Pi required).
 
@@ -43,6 +43,15 @@ if ($Cleanup) {
     exit $LASTEXITCODE
 }
 
+if (-not $SensorKey) {
+    $envFile = Join-Path $ScriptDir ".laptop_sensor.env"
+    if (Test-Path $envFile) {
+        foreach ($line in Get-Content $envFile) {
+            if ($line -match '^SENSOR_KEY=(.+)$') { $SensorKey = $Matches[1].Trim() }
+            if ($line -match '^SERVER_URL=(.+)$') { $ServerUrl = $Matches[1].Trim() }
+        }
+    }
+}
 if (-not $SensorKey) {
     $SensorKey = (Read-Host "Paste your SENSOR_KEY (from Settings -> Network Sensor)").Trim()
 }
